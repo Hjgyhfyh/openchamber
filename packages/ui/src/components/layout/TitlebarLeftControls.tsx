@@ -9,7 +9,7 @@ import { WindowsWindowControls } from '@/components/desktop/WindowsWindowControl
 import { formatShortcutForDisplay, getEffectiveShortcutCombo } from '@/lib/shortcuts';
 import { invokeDesktop } from '@/lib/desktop';
 import { useDesktopWindowControlsLayout } from '@/hooks/useDesktopWindowControlsLayout';
-import { publishTitlebarControlsWidth } from './titlebarControlsWidth';
+import { TitlebarActions } from './TitlebarActions';
 import { TooltipLabelWithShortcut } from '@/components/ui/action-toolbar';
 
 const ICON_BUTTON_CLASS =
@@ -20,7 +20,6 @@ export const TitlebarLeftControls: React.FC = () => {
   const toggleSidebar = useUIStore((state) => state.toggleSidebar);
   const isSidebarOpen = useUIStore((state) => state.isSidebarOpen);
   const shortcutOverrides = useUIStore((state) => state.shortcutOverrides);
-  const clusterRef = React.useRef<HTMLDivElement | null>(null);
 
   const toggleShortcut = formatShortcutForDisplay(getEffectiveShortcutCombo('toggle_sidebar', shortcutOverrides));
   const handleNewSession = React.useCallback(() => {
@@ -41,101 +40,39 @@ export const TitlebarLeftControls: React.FC = () => {
     });
   }, [locale]);
 
-  React.useEffect(() => {
-    if (typeof document === 'undefined') {
-      return;
-    }
-    const node = clusterRef.current;
-    if (!node) {
-      return;
-    }
-
-    const publishWidth = () => {
-      const width = Math.max(node.getBoundingClientRect().width, node.scrollWidth);
-      publishTitlebarControlsWidth(width);
-    };
-
-    publishWidth();
-
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const observer = new ResizeObserver(publishWidth);
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-
+  const newLabel = t('sessions.sidebar.header.actions.newSession');
   return (
-    <div
-      data-titlebar-left-controls=""
-      className="app-region-no-drag absolute inset-s-0 top-0 z-30 flex select-none items-center pe-2"
-      style={{
-        height: 'var(--oc-header-height, 3rem)',
-        paddingInlineStart: 'var(--oc-titlebar-start-inset, 0.75rem)',
-        maxWidth: isSidebarOpen ? 'var(--oc-left-sidebar-width, 100%)' : undefined,
-      }}
+    <TitlebarActions
+      isSidebarOpen={isSidebarOpen}
+      toggleSidebar={toggleSidebar}
+      handleNewSession={handleNewSession}
+      sessionsLabel={t('header.actions.openSessionsAria')}
+      toggleHint={t('header.actions.openSessionsWithShortcut', { shortcut: toggleShortcut })}
+      newLabel={newLabel}
+      newHint={<TooltipLabelWithShortcut label={newLabel} shortcut={formatShortcutForDisplay(getEffectiveShortcutCombo('new_chat', shortcutOverrides), '')} />}
+      tabsShown={tabsShown}
     >
-      <div ref={clusterRef} className="flex min-w-0 items-center gap-2">
-        {usesFramelessChrome && windowControlsSide === getInlineStartSide(direction) ? (
-          <WindowsWindowControls visible position={windowControlsSide} />
-        ) : null}
+      {usesFramelessChrome && windowControlsSide === getInlineStartSide(direction) ? (
+        <WindowsWindowControls visible position={windowControlsSide} />
+      ) : null}
 
-        {usesFramelessChrome ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={handleOpenWindowsAppMenu}
-                aria-label={t('header.actions.openAppMenuAria')}
-                className={cn(ICON_BUTTON_CLASS, 'shrink-0')}
-              >
-                <Icon name="menu-2" className="h-4 w-4" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{t('header.actions.openAppMenu')}</p>
-            </TooltipContent>
-          </Tooltip>
-        ) : null}
-
+      {usesFramelessChrome ? (
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               type="button"
-              onClick={toggleSidebar}
-              data-sidebar-toggle=""
-              aria-label={t('header.actions.openSessionsAria')}
-              aria-pressed={isSidebarOpen}
-              className={cn(ICON_BUTTON_CLASS, 'shrink-0', isSidebarOpen && 'text-foreground')}
+              onClick={handleOpenWindowsAppMenu}
+              aria-label={t('header.actions.openAppMenuAria')}
+              className={cn(ICON_BUTTON_CLASS, 'shrink-0')}
             >
-              <Icon name="panel-left" className="h-4 w-4" />
+              <Icon name="menu-2" className="h-4 w-4" />
             </button>
           </TooltipTrigger>
           <TooltipContent>
-            <p>{t('header.actions.openSessionsWithShortcut', { shortcut: toggleShortcut })}</p>
+            <p>{t('header.actions.openAppMenu')}</p>
           </TooltipContent>
         </Tooltip>
-
-        {tabsShown ? null : (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={handleNewSession}
-                aria-label={t('sessions.sidebar.header.actions.newSession')}
-                className={cn(ICON_BUTTON_CLASS, '-ms-1 shrink-0')}
-              >
-                <Icon name="edit-box" className="h-4 w-4" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <TooltipLabelWithShortcut label={t('sessions.sidebar.header.actions.newSession')} shortcut={formatShortcutForDisplay(getEffectiveShortcutCombo('new_chat', shortcutOverrides), '')} />
-            </TooltipContent>
-          </Tooltip>
-        )}
-      </div>
-    </div>
+      ) : null}
+    </TitlebarActions>
   );
 };

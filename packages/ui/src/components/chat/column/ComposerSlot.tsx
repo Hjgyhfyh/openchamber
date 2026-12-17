@@ -1,4 +1,5 @@
 import React from 'react';
+import { ComposerPlacement } from './ChatColumn';
 import { ConnectionNoticeHost } from '@/components/connection/ConnectionNoticeHost';
 import { useChatActionUnavailable } from '@/components/connection/connectionRecovery';
 import { cn, formatDirectoryName } from '@/lib/utils';
@@ -179,19 +180,12 @@ export const ComposerSlot: React.FC<{
     const showConnectionNotice = useChatActionUnavailable() && active && !pinned;
     const keepComposerMounted = useSlotHasComposerRecording(recordingSlot);
     return (
-        <div
+        <ComposerPlacement
             ref={attachComposerSlot}
-            data-composer-slot={floatingComposer ? 'floating' : 'flow'}
-            className={cn(
-                'z-10 flex min-h-0',
-                showConnectionNotice && 'flex-col',
-                floatingComposer
-                    ? 'absolute inset-x-0 bottom-0'
-                    : 'relative',
-                isDesktopExpandedInput
-                    ? 'flex-1 min-h-0'
-                    : draftLayoutVisible && !useCompactDraftLayout && 'flex-1 items-center justify-center pb-[6vh]'
-            )}
+            floating={floatingComposer}
+            notice={showConnectionNotice}
+            expanded={isDesktopExpandedInput}
+            centered={draftLayoutVisible && !useCompactDraftLayout}
         >
             {showRiders && (
                 <ComposerRiders
@@ -237,6 +231,6 @@ export const ComposerSlot: React.FC<{
                     </ComposerPromptReadOnlyContext.Provider>
                 </ComposerRecordingSlotContext.Provider>
             ) : null}
-        </div>
+        </ComposerPlacement>
     );
 };

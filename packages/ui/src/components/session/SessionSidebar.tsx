@@ -8,7 +8,6 @@ import { useI18n } from '@/lib/i18n';
 import { useDeviceInfo } from '@/lib/device';
 import { isDesktopShell, isVSCodeRuntime } from '@/lib/desktop';
 import { sessionEvents } from '@/lib/sessionEvents';
-import { cn } from '@/lib/utils';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -30,6 +29,7 @@ import { useSessionProjectViewState } from './sidebar/projects/useSessionProject
 import { useProjectRepoStatus } from './sidebar/projects/useProjectRepoStatus';
 import { ProjectEditDialog } from '@/components/layout/ProjectEditDialog';
 import { UpdateDialog } from '@/components/ui/UpdateDialog';
+import { SessionSidebarContent } from './sidebar/shell/SessionSidebarContent';
 import { SidebarHeader } from './sidebar/shell/SidebarHeader';
 import { SidebarFooter } from './sidebar/shell/SidebarFooter';
 import { SidebarSearchEmptyState } from './sidebar/shell/SidebarSearchEmptyState';
@@ -709,12 +709,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
 
   return (
     <TooltipProvider delay={400} closeDelay={0} timeout={300}>
-    <div
-      className={cn(
-        'relative flex h-full flex-col text-foreground overflow-x-hidden',
-        mobileVariant ? '' : 'bg-transparent',
-      )}
-    >
+    <SessionSidebarContent mobileVariant={mobileVariant}>
       <SidebarHeader
         hideDirectoryControls={hideDirectoryControls}
         showProjectDisplayControls={!isVSCode}
@@ -786,7 +781,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
       <NewFolderDialog />
       {mobileVariant ? <MobilePinToSheet /> : null}
 
-    </div>
+    </SessionSidebarContent>
     </TooltipProvider>
   );
 };

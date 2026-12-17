@@ -84,3 +84,8 @@ artifacts/
 # TypeScript build-mode caches: UI declarations for project references
 packages/ui/.tsbuild/
 *.tsbuildinfo
+
+# Public implementation notes only. Keep other personal files private.
+!docs/personal/PROGRESS.md
+!docs/personal/EVENTS.md
+!docs/personal/RELEASE.md

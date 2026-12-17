@@ -1,3 +1,4 @@
+import { ComposerColumn, ComposerForm, ComposerSurface, DraftHeading } from '../ui/ComposerForm';
 import type { useI18n } from '@/lib/i18n';
 import type { useComposerSessionScope } from './useComposerSessionScope';
 import type { useComposerSessionLifecycle } from './useComposerSessionLifecycle';
@@ -192,9 +193,8 @@ export function renderComposerForm({
     } = selection;
 
     return (
-        <form
+        <ComposerForm
             ref={setPromptHistorySearchForm}
-            data-prompt-history-search-owner="true"
             data-btw-composer={isBtwActive ? 'true' : undefined}
             onContextMenuCapture={() => largeTextPasteGesture.invalidate()}
             onPointerDownCapture={claimAttachmentSlot}
@@ -216,22 +216,17 @@ export function renderComposerForm({
                 }
                 handlePrimaryAction();
             }}
-            className={cn(
-                "relative w-full pt-0 pb-4",
-                isDesktopExpanded && 'flex h-full min-h-0 flex-col pt-4',
-                isMobileExpanded && 'flex h-full min-h-0 flex-col pt-2',
-                isMobile && 'bottom-safe-area oc-mobile-composer'
-            )}
+            isDesktopExpanded={isDesktopExpanded}
+            isMobileExpanded={isMobileExpanded}
+            isMobile={isMobile}
             style={isMobile && inputBarOffset > 0 ? { marginBottom: `${inputBarOffset}px` } : undefined}
         >
             {showDesktopDraftPresentation ? (
-                <div className={cn('chat-input-column mb-7 text-center', draftPresentationClassName)}>
-                    <h1 className="text-balance text-2xl font-normal tracking-tight text-foreground md:text-3xl">
-                        {renderDraftTitle(draftHeading, draftProjectLabel)}
-                    </h1>
-                </div>
+                <DraftHeading className={draftPresentationClassName}>
+                    {renderDraftTitle(draftHeading, draftProjectLabel)}
+                </DraftHeading>
             ) : null}
-            <div className={cn('chat-input-column relative overflow-visible', isComposerExpanded && 'flex flex-1 min-h-0 flex-col')}>
+            <ComposerColumn expanded={isComposerExpanded}>
                 {!mobileCommentActive ? (<>
                 <ComposerDraftTargets
                             isVSCode={isVSCode}
@@ -377,16 +372,11 @@ export function renderComposerForm({
                         />
                     ) : null}
                 </div>
-                <div
-                    className={cn(
-                        "flex flex-col relative overflow-visible",
-                        isComposerExpanded && 'flex-1 min-h-0',
-                        'oc-surface-floating oc-composer-surface',
-                        isDragging ? "ring-2 ring-primary ring-offset-2" : 'oc-glass-floating oc-composer-sheen',
-                    )}
+                <ComposerSurface
+                    expanded={isComposerExpanded}
+                    dragging={isDragging}
                     style={{ borderRadius: chatInputRadius }}
                     ref={dropZoneRef}
-                    data-theme-part="composer"
                     data-composer-box={isMobile ? 'true' : undefined}
                     data-dictating={desktopDictating && !isMobile && !isBtwActive ? 'true' : undefined}
                     onDropCapture={handleDropCapture}
@@ -545,7 +535,7 @@ export function renderComposerForm({
                     {mobileModelAgentRow}
                     </div>
 
-                </div>
+                </ComposerSurface>
                 </div>
                 </div>
                 </>
@@ -576,7 +566,7 @@ export function renderComposerForm({
                         onMobilePanelChange={setMobileControlsPanel}
                     />
                 ) : null}
-            </div>
+            </ComposerColumn>
             {showDesktopDraftPresentation && selectedDraftProject && selectedDraftProject.kind !== 'chat' ? (
                 <DraftPresetChips
                     onSubmit={handlePresetChipSubmit}
@@ -594,6 +584,6 @@ export function renderComposerForm({
                 hidden={newSessionDraftOpen || isBtwActive || isBtwPanelVisible || hasPendingPermission || isPromptHistorySearchOpen}
             />
             {currentSessionId ? <BtwPanel parentSessionId={currentSessionId} panel={btwPanel} hidden={!isBtwPanelVisible} onExit={handleExitBtw} /> : null}
-        </form>
+        </ComposerForm>
     );
 }

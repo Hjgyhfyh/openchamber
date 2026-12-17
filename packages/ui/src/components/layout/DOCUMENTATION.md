@@ -7,6 +7,15 @@ frames, file tree, project-action controls and extension hosts. The tab store,
 its scopes and seeding belong to `stores/DOCUMENTATION.md`
 (`useSessionTabsStore`); surface implementations own their content and editors.
 
+## Desktop workspace
+
+`MainLayout` owns the title bar, sidebar, header, chat, panel and settings
+positions. `WindowLayout` supplies the regular workspace pages, terminal
+lifecycle and overlays. The Roblox build mounts the same layout with
+`useMcpWorkspace` and the existing chat column, composer and session controls.
+Keep development services in the regular controller so they are absent from
+the Roblox bundle. Both variants use the common theme and style sheet.
+
 ## Project knowledge on a machine
 
 Project knowledge in a machine session uses the same Git identity match as the session's project icon. The hub reads and writes the matched project's notes, todos and plans in its existing store. The machine keeps its own knowledge; opening its session in the hub does not copy or overwrite either store.

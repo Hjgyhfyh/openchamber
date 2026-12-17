@@ -1,3 +1,4 @@
+import { DockedPanel, PanelCard } from './DockedPanel';
 import React from 'react';
 import { ReceivedPagesTab } from '@/components/chat/sharePages/received/ReceivedPagesTab';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -1013,24 +1014,9 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
   cardSizeRef.current = cardSize;
 
   return (
-    <aside
-      ref={panelRef}
-      data-context-panel="true" data-theme-part="context-panel"
-      data-context-zone={zone}
-      data-right-slot={zone === 'right' ? '' : undefined}
-      data-context-panel-open={isOpen ? 'true' : 'false'}
-      data-zone-size={size}
-      data-zone-axis={variant === 'center' ? undefined : isVertical ? 'height' : 'width'}
-      tabIndex={-1}
-      className={cn(
-        // external: https://developer.mozilla.org/en-US/docs/Web/CSS/overflow A hidden axis also makes clip on the other axis compute to hidden.
-        'flex min-h-0 flex-col overflow-clip', variant === 'center' && 'bg-background',
-        'isolate',
-        variant === 'center' ? 'relative min-h-0 w-full flex-1' : isVertical ? 'relative w-full flex-shrink-0' : 'relative h-full flex-shrink-0',
-        variant === 'center' ? null : isVertical ? 'transition-[height]' : 'transition-[width]',
-        'motion-reduce:transition-none',
-      )}
-      style={panelStyle}
+    <DockedPanel
+      ref={panelRef} zone={zone} isOpen={isOpen} size={size}
+      isVertical={isVertical} center={variant === 'center'} style={panelStyle}
     >
       <div ref={focusSinkRef} tabIndex={-1} className="absolute size-0 overflow-hidden outline-none" />
       {zone === 'right' ? (
@@ -1046,20 +1032,10 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
           aria-label={t('contextPanel.actions.resizePanelAria')}
         />
       )}
-      <div
-        ref={cardRef}
-        data-zone-card=""
-        className={cn(
-          'relative z-10 flex min-h-0 shrink-0 flex-col motion-reduce:transition-none',
-          variant === 'center' ? 'mb-2' : geometry.gutter,
-          zone === 'bottom' && (leftZoneShown ? 'ms-0' : 'ms-2'),
-          zone === 'bottom' && (rightSlotFilled ? 'me-0' : 'me-1.5'),
-          isVertical ? null : 'h-[calc(100%-0.5rem)]',
-          'oc-panel-edge overflow-hidden rounded-[calc(10px*var(--oc-corners,1))] bg-background',
-          isVertical ? 'transition-[height,opacity]' : 'transition-[width,opacity,margin-inline-start]',
-          !isOpen && 'opacity-0',
-          contentHidden && 'pointer-events-none select-none'
-        )}
+      <PanelCard
+        ref={cardRef} zone={zone} isOpen={isOpen} gutter={geometry.gutter}
+        isVertical={isVertical} center={variant === 'center'} contentHidden={contentHidden}
+        leftZoneShown={leftZoneShown} rightSlotFilled={rightSlotFilled}
         style={{
           ...(isVertical
             ? { height: variant === 'center' ? 'calc(100% - 0.5rem)' : cardSize, width: `calc(100% - ${(leftZoneShown ? 0 : 0.5) + (rightSlotFilled ? 0 : 0.375)}rem)` }
@@ -1077,7 +1053,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
           : activeTab && (isRemountedSurface(activeTab.mode) || (activeTab.mode === 'pages' && !activeTab.targetPath)) ? activeNonChatContent : null}
       </div>
       </DockedPanelSurfaceContext.Provider>
-      </div>
-    </aside>
+      </PanelCard>
+    </DockedPanel>
   );
 };

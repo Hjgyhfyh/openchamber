@@ -7,12 +7,7 @@ import type { UsageWindow, UsageWindowValue } from '@/types/quota';
 
 const t = (key: Parameters<typeof formatMessage>[1], params?: Parameters<typeof formatMessage>[2]) => formatMessage(useI18nStore.getState().dictionary, key, params);
 
-export const clampPercent = (value: number | null): number | null => {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return null;
-  }
-  return Math.max(0, Math.min(100, Math.round(value)));
-};
+export { clampPercent, resolveUsageTone } from './percent';
 
 export const formatPercent = (value: number | null): string => {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -199,19 +194,6 @@ export const compactQuotaValueLabel = (label: string): string => (
     return Number.isFinite(value) && value >= 1_000 ? formatCompactNumber(value) : match;
   })
 );
-
-export const resolveUsageTone = (percent: number | null): 'safe' | 'warn' | 'critical' => {
-  if (percent === null) {
-    return 'safe';
-  }
-  if (percent >= 80) {
-    return 'critical';
-  }
-  if (percent >= 50) {
-    return 'warn';
-  }
-  return 'safe';
-};
 
 export const formatWindowLabel = (label: string): string => {
   if (label === '5h') return t('quota.window.5h');

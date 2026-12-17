@@ -1,0 +1,94 @@
+name: OpenChamber Roblox • Windows x64
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version (major.minor.patch)
+        required: true
+        type: string
+      mode:
+        description: Build artifacts, test installation, or stage a signed draft
+        type: choice
+        options: [artifacts, install-test, signed-draft]
+        default: artifacts
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'Hjgyhfyh/openchamber' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    env:
+      PERSONAL_VERSION: ${{ inputs.version }}
+      PERSONAL_PUBLIC_KEY: ${{ vars.PERSONAL_PUBLIC_KEY }}
+      PERSONAL_RELEASE: ${{ inputs.mode == 'signed-draft' && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+      - name: Validate stable input
+        shell: pwsh
+        run: |
+          if ($env:PERSONAL_VERSION -notmatch '^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$') { throw 'Use stable SemVer' }
+          if ($env:PERSONAL_RELEASE -eq '1' -and !$env:PERSONAL_PUBLIC_KEY) { throw 'Missing PERSONAL_PUBLIC_KEY' }
+      - run: bun install --frozen-lockfile
+      - run: bun run test:personal
+      - run: bun run --cwd packages/electron test:updater
+      - name: Install A and update to B with ephemeral test keys
+        if: inputs.mode == 'install-test'
+        run: node packages/electron/personal/windows-ab.mjs
+      - if: inputs.mode != 'install-test'
+        run: bun run build:personal
+      - name: Exercise the built OpenChamber window on a temporary profile
+        if: inputs.mode != 'install-test'
+        run: |
+          bun run --cwd packages/electron ensure:electron
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bun run --cwd packages/electron test:personal:ui
+      - name: Rebuild native dependencies and build NSIS
+        if: inputs.mode != 'install-test'
+        run: node packages/electron/personal/package.mjs --win
+      - name: Verify the actual installer
+        if: inputs.mode != 'install-test'
+        working-directory: packages/electron/personal/build/release
+        run: |
+          node ../../../scripts/verify-update-manifest.mjs latest.yml $env:PERSONAL_VERSION "OpenChamber-Roblox-$env:PERSONAL_VERSION-x64.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path "OpenChamber-Roblox-$env:PERSONAL_VERSION-x64.exe.blockmap")) { throw 'Missing blockmap' }
+      - name: Sign independent update metadata
+        if: inputs.mode == 'signed-draft'
+        env:
+          PERSONAL_PRIVATE_KEY: ${{ secrets.PERSONAL_PRIVATE_KEY }}
+        run: node packages/electron/personal/sign.mjs
+      - name: Collect installer and metadata
+        if: inputs.mode != 'install-test'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: OpenChamber-Roblox-x64
+          if-no-files-found: error
+          path: |
+            packages/electron/personal/build/release/*.exe
+            packages/electron/personal/build/release/*.blockmap
+            packages/electron/personal/build/release/latest.yml
+            packages/electron/personal/build/release/personal.json
+      - name: Create a draft only
+        if: inputs.mode == 'signed-draft'
+        working-directory: packages/electron/personal/build/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:PERSONAL_VERSION
+          $tag = "roblox-v$v"
+          $exe = "OpenChamber-Roblox-$v-x64.exe"
+          $refs = gh api "repos/Hjgyhfyh/openchamber/git/matching-refs/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($refs.ref -contains "refs/tags/$tag") { throw 'Choose a new version. This tag already exists.' }
+          if (!(Test-Path personal.json)) { throw 'Missing update signature' }
+          gh release create $tag $exe "$exe.blockmap" latest.yml personal.json --repo Hjgyhfyh/openchamber --draft --target $env:GITHUB_SHA --title "OpenChamber Roblox $v"

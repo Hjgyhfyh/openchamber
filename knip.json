@@ -35,6 +35,9 @@
         "@openchamber/account-core": ["../account-core/src/index.ts"]
       },
       "entry": [
+        "src/personal/renderer.tsx",
+        "src/personal/layoutBindings.ts",
+        "src/lib/settings/registry-snapshot.ts",
         "src/apps/renderVSCodeApp.tsx",
         "src/share-document/entry.tsx",
         "src/share-document/shims/*.{ts,tsx}",
@@ -79,6 +82,7 @@
     },
     "packages/electron": {
       "entry": [
+        "personal/*.{mjs,cjs}",
         "entry.mjs",
         "main.mjs",
         "preload.cjs",
@@ -94,6 +98,7 @@
       ],
       "project": [
         "*.{js,cjs,mjs}",
+        "personal/*.{mjs,cjs}",
         "server-service/*.{js,cjs,mjs}",
         "scripts/**/*.{js,cjs,mjs}"
       ]

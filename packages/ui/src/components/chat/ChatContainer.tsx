@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChatBody, ChatColumn } from './column/ChatColumn';
 import { createPortal } from 'react-dom';
 import type { Session } from '@/lib/opencode/model';
 import { useUIStore } from '@/stores/useUIStore';
@@ -373,14 +374,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     );
 
     return (
-        <div
-            ref={attachColumnRoot}
-            data-chat-column={pinned ? 'pinned' : 'main'}
-            data-chat-session-id={pinned ? currentSessionId ?? undefined : undefined}
-            data-chat-working={pinned && sessionIsWorking ? 'true' : undefined}
-            className="flex h-full min-h-0"
-            style={chatTypographyStyle}
-        >
+        <ChatColumn ref={attachColumnRoot} pinned={pinned} sessionId={currentSessionId} working={sessionIsWorking} style={chatTypographyStyle}>
             <ChatColumnProviders
                 session={chatColumnSession}
                 actions={columnActions}
@@ -393,12 +387,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                     loadHistoryUntilMessage={loadQuoteSource}
                     scrollToMessage={scrollToQuoteSource}
                 />
-                <div
+                <ChatBody
                     ref={chatRootRef}
-                    data-composer-bound
-                    data-theme-part="chat"
                     data-live-tail={(sessionStatusForCurrent.type === 'busy' || sessionStatusForCurrent.type === 'retry') && isFollowingProgrammatically ? 'true' : undefined}
-                    className="relative flex min-w-0 flex-1 flex-col h-full"
                 >
                     <ReturnToParentButton
                         sessionId={currentSessionId}
@@ -469,7 +460,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                         isLoadingEarlier={timelineController.isLoadingOlder}
                         onLoadEarlier={handleLoadOlderClick}
                     />
-                </div>
+                </ChatBody>
             </ChatColumnProviders>
             {workStatusPanelMountable && workStatusHost ? createPortal(
                 <WorkStatusPanel
@@ -482,6 +473,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                 />,
                 workStatusHost,
             ) : null}
-        </div>
+        </ChatColumn>
     );
 };

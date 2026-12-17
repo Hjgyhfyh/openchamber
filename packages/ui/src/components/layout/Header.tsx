@@ -1,3 +1,4 @@
+import { HeaderRow, WorkspaceHeader } from './WorkspaceHeader';
 import React, { useEffect } from 'react';
 import { formatShortcutForDisplay, getEffectiveShortcutCombo } from '@/lib/shortcuts';
 import { TooltipLabelWithShortcut } from '@/components/ui/action-toolbar';
@@ -57,9 +58,7 @@ import { useIsSessionAiRenamePending } from '@/sync/use-session-ai-rename';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useMultiRunTitle } from '@/lib/multirun/useMultiRuns';
-import { titlebarControlsWidthReaderRef } from './titlebarControlsWidth';
 import { useLayoutAnimationMs } from '@/hooks/useLayoutAnimationMs';
-import { LAYOUT_ANIMATION_EASING } from '@/lib/layoutAnimation';
 import { findWorktreeHoldingDirectory } from '@/lib/worktrees/worktreePaths';
 
 const normalize = (value: string): string => {
@@ -742,28 +741,17 @@ export const Header: React.FC = () => {
   }, [exportSession, requestSessionMove, runHeaderRetentionAction, t]);
 
   const renderDesktop = () => (
-    <div
+    <HeaderRow
       onMouseDown={handleDragStart}
-      className={cn(
-        'app-region-drag relative flex h-12 select-none items-center',
-        endEdgeOwnedByInWindowControls ? 'pe-0' : 'pe-2.5',
-        macosHeaderSizeClass
-      )}
+      className={macosHeaderSizeClass}
+      endControls={endEdgeOwnedByInWindowControls}
       style={headerChromeStyle}
       role="tablist"
       aria-label={t('header.navigation.mainAria')}
+      inset={headerInsetSpacerWidth}
+      controlsWidth={headerControlsSpacerWidth}
+      duration={layoutAnimationMs}
     >
-      <div
-        aria-hidden
-        className="shrink-0 self-stretch transition-[width] motion-reduce:transition-none"
-        style={{ width: headerInsetSpacerWidth, transitionDuration: `${layoutAnimationMs}ms`, transitionTimingFunction: LAYOUT_ANIMATION_EASING }}
-      />
-      <div
-        ref={titlebarControlsWidthReaderRef}
-        aria-hidden
-        className="app-region-no-drag shrink-0 self-stretch transition-[width] motion-reduce:transition-none"
-        style={{ width: headerControlsSpacerWidth, transitionDuration: `${layoutAnimationMs}ms`, transitionTimingFunction: LAYOUT_ANIMATION_EASING }}
-      />
       <div className="flex min-w-0 flex-1 items-center">
         {activeSurfaceHeader ? (
           <>
@@ -1030,20 +1018,12 @@ export const Header: React.FC = () => {
           <WindowsWindowControls visible={endEdgeOwnedByInWindowControls} position={windowControlsSide} />
         </div>
       </div>
-    </div>
+    </HeaderRow>
   );
-
-  const headerClassName = 'header-safe-area relative z-10';
 
   return (
     <>
-      <header
-        ref={headerRef} data-theme-part="header"
-        className={headerClassName}
-        style={{ ['--padding-scale' as string]: '1' } as React.CSSProperties}
-      >
-        {renderDesktop()}
-      </header>
+      <WorkspaceHeader ref={headerRef}>{renderDesktop()}</WorkspaceHeader>
       {moveSessionTarget ? (
         <MoveSessionDialog
           open

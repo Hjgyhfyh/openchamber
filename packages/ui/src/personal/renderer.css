@@ -1,0 +1,71 @@
+.mcp-dot { display: inline-block; flex: none; inline-size: .42rem; block-size: .42rem; border-radius: 50%; background: var(--muted-foreground) }
+.mcp-dot.connected { background: var(--status-success) }
+option { color: var(--foreground); background: var(--background) }
+
+@scope (.mcp-panel, .thread, dialog, .meters, .mcp-settings) {
+  h2 { font-size: 1.125rem; font-weight: 500 }
+  h3 { font-weight: 500; margin-block: 1rem .5rem; color: var(--foreground) }
+  h3:first-child, .panel>small+h3 { margin-block-start: .25rem }
+  p, small { color: var(--muted-foreground); overflow-wrap: anywhere }
+  p { margin-block: .375rem .75rem; font-size: var(--text-meta, .8125rem) }
+  small { font-size: .75rem }
+  .row, header, footer, .tabs, label { display: flex; align-items: center; gap: .5rem; min-inline-size: 0 }
+  .grow { flex: 1; min-inline-size: 0; min-block-size: 0 }
+  .push { margin-inline-start: auto }
+  .wrap { flex-wrap: wrap }
+  .scroll { min-block-size: 0; overflow: auto; scrollbar-width: thin }
+  input:not([type=checkbox]), textarea, select {
+    min-inline-size: 0; max-inline-size: 100%; padding: .4rem .625rem; background: var(--surface-elevated);
+    color: var(--foreground); box-shadow: inset 0 0 0 1px var(--interactive-border); border-radius: var(--radius-md);
+  }
+  input::placeholder, textarea::placeholder { color: var(--muted-foreground) }
+  textarea { display: block; inline-size: 100%; resize: vertical; line-height: 1.55 }
+  select { text-overflow: ellipsis; cursor: pointer }
+  input[type=checkbox] { inline-size: .925rem; block-size: .925rem; accent-color: var(--primary-base); flex-shrink: 0 }
+  input[type=color] { inline-size: 4rem; block-size: 2rem }
+  label { cursor: pointer; font-size: .8125rem; padding-block: .375rem }
+  button[aria-pressed=true] { color: var(--interactive-selection-foreground); background: var(--interactive-selection) }
+  button { max-inline-size: 100%; white-space: normal; text-align: start; block-size: auto; min-block-size: 1.75rem }
+  button:enabled { cursor: pointer }
+  .full { inline-size: 100%; justify-content: flex-start }
+  .row svg, button svg { flex: none; inline-size: 1rem; block-size: 1rem }
+  .row { font-size: .8125rem }
+  .panel { padding: .75rem 1rem 1.25rem; overflow-wrap: anywhere; font-size: .8125rem }
+  .panel button:not([data-slot]), .attempt { display: inline-flex; gap: .4rem; align-items: center; color: var(--muted-foreground); padding: .3rem .4rem; border-radius: var(--radius-md) }
+  .panel button:enabled:hover, .attempt:enabled:hover { background: var(--interactive-hover); color: var(--foreground) }
+  .panel .row svg { color: var(--muted-foreground) }
+  .panel input:not([type=checkbox]), .panel select { inline-size: 100%; margin-block: .25rem }
+  .panel section { margin-block: .75rem }
+  .log button { flex: 1; min-inline-size: 0; display: block; text-align: start; inline-size: 100% }
+  .log span { display: block; color: var(--foreground); text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+  details { padding-block: .375rem; color: var(--muted-foreground); overflow-wrap: anywhere }
+  summary { cursor: pointer; font-size: .8125rem }
+  summary label { display: inline-flex }
+  pre { margin-block: .5rem; padding: .625rem; background: var(--surface-muted); border-radius: var(--radius-md); font: .8125rem/1.55 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+  .removed, .warning { color: var(--status-warning-text) }
+  .added { color: var(--status-success-text) }
+  header { min-block-size: 3.5rem; padding-inline: 1.625rem 1.125rem; justify-content: space-between }
+  footer { justify-content: flex-end; padding: .75rem 1.5rem 1.125rem }
+  .tabs { padding-block: .5rem; gap: .125rem; flex-wrap: wrap }
+  .inset { padding-inline: 1.625rem }
+  .form { overflow-y: auto; padding: .625rem 1.625rem 1rem; font-size: .84375rem }
+  .form section { margin-block: 1rem 1.375rem }
+  .form .row+.row { margin-block-start: .4rem }
+  .form textarea { margin-block-start: .5rem; font-family: Consolas, monospace }
+}
+.meters { display: flex; align-items: center; flex: none; gap: .12rem; font-variant-numeric: tabular-nums }
+.meters button { gap: .375rem; font-size: .75rem }
+.thread { overflow-anchor: none; line-height: 1.6 }
+.thread article { padding-block: .75rem; white-space: pre-wrap; overflow-wrap: anywhere }
+.thread article .row { font-size: .75rem; color: var(--muted-foreground); margin-block-end: .375rem }
+.thread article.input { inline-size: fit-content; max-inline-size: 88%; padding: .625rem 1rem; margin-block: 1rem .75rem; margin-inline-start: auto; border-radius: var(--radius-xl); background: var(--surface-muted) }
+.thread .attempt { font-size: .75rem; line-height: 1.5; overflow-wrap: anywhere }
+.attachments { display: flex; gap: .625rem; overflow: auto; max-block-size: 9.5rem; padding: .5rem }
+.attachments img, .attachments video { max-block-size: 6.5rem; max-inline-size: 11.25rem; border-radius: var(--radius-md) }
+.attachments pre { font-size: .75rem; white-space: pre-wrap; overflow-wrap: anywhere }
+dialog { background: var(--surface-elevated); color: var(--foreground); inline-size: min(42rem, 92vw); max-block-size: 90vh; padding: 0; margin: auto; border-radius: var(--radius-xl) }
+dialog[open] { display: flex; flex-direction: column }
+dialog::backdrop { background: color-mix(in srgb, var(--background) 65%, transparent); backdrop-filter: blur(4px) }
+.toast { color: var(--foreground); position: fixed; z-index: 40; inset-block-start: 3.5rem; max-inline-size: min(36rem, 75vw); inset-inline-start: 50%; transform: translateX(-50%); background: var(--surface-elevated); border: 1px solid var(--interactive-border); padding: .625rem 1rem; border-radius: var(--radius-md) }
+:is(dialog, .mcp-settings) .toast { position: static; transform: none; margin: .25rem 1.5rem; color: var(--status-warning-text); text-align: start }
+@media (max-width: 980px) { .meters button { padding-inline: .25rem } }

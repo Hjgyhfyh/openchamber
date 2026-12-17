@@ -1,6 +1,6 @@
 import React from 'react';
 import { useStableCallback } from '@/hooks/useStableCallback';
-import { ScrollShadow, ScrollShadowBands } from '@/components/ui/ScrollShadow';
+import { PanelRail } from './PanelRail';
 import { useSharedPagesSurfaceShown } from '@/components/chat/sharePages/sharedPagesShown';
 import { countWaitingReceivedPages, useReceivedPagesStore } from '@/components/chat/sharePages/received/receivedPagesStore';
 import { WaitingReceivedPagesBadge } from '@/components/chat/sharePages/received/WaitingReceivedPagesBadge';
@@ -101,7 +101,6 @@ import { useSubagentsSurfaceShown } from '@/components/chat/subagents/panel';
 import { useWorkflowsSurfaceShown } from '@/lib/workflows/panel';
 
 const RAIL_TOOLTIP_DELAY_MS = 150;
-const RAIL_SCROLL_FADE_PX = 24;
 const RAIL_DRAG_OUT_PX = 16;
 const RAIL_NUMBER_HOLD_DELAY_MS = 500;
 const EMPTY_TABS: never[] = [];
@@ -485,28 +484,41 @@ export const ContextPanelRail: React.FC = () => {
     : direction === 'rtl' ? rectSortingStrategy : horizontalListSortingStrategy;
 
   return (
-    <nav
-      ref={railRef}
-      aria-label={t('contextRail.aria.rail')}
-      data-theme-part="icon-rail"
-      data-rail-dock={horizontal ? 'bottom' : 'right'}
-      className={cn(
-        'flex flex-shrink-0 items-center gap-2',
-        horizontal ? 'h-11 w-full flex-row pe-2' : 'h-full w-11 flex-col pb-2',
-      )}
-    >
-      <div className={cn('relative flex flex-1', horizontal ? 'h-full min-w-0 flex-row' : 'min-h-0 w-full flex-col')}>
-      <ScrollShadow
-        surface="var(--background)"
-        size={RAIL_SCROLL_FADE_PX}
-        orientation={horizontal ? 'horizontal' : 'vertical'}
-        className={cn(
-          'scrollbar-none flex flex-1 items-center gap-2',
-          horizontal
-            ? 'h-full min-w-0 flex-row overflow-x-auto overflow-y-hidden ps-2'
-            : 'min-h-0 w-full flex-col overflow-y-auto overflow-x-hidden pt-2',
-        )}
-      >
+    <PanelRail ref={railRef} label={t('contextRail.aria.rail')} horizontal={horizontal} footer={<>
+      {detachPanel.available || inContextWindow ? (
+        <Tooltip delayDuration={RAIL_TOOLTIP_DELAY_MS}>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={inContextWindow ? t('contextPanel.window.return') : t('contextPanel.window.open')}
+              onClick={inContextWindow ? returnPanelToOwner : detachPanel.detach}
+              className="oc-quiet-icon flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:text-foreground"
+            >
+              <Icon name={inContextWindow ? 'picture-in-picture-2' : 'external-link'} className="size-[1.0625rem]" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side={tooltipSide} sideOffset={8}>
+            {inContextWindow ? t('contextPanel.window.return') : t('contextPanel.window.open')}
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
+      <Tooltip delayDuration={RAIL_TOOLTIP_DELAY_MS}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={t('contextRail.configure.open')}
+            onClick={() => setIsSurfacesDialogOpen(true)}
+            className="oc-quiet-icon flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:text-foreground"
+          >
+            <Icon name="list-settings" className="size-[1.0625rem]" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side={tooltipSide} sideOffset={8}>
+          {t('contextRail.configure.open')}
+        </TooltipContent>
+      </Tooltip>
+      <ContextRailSurfacesDialog open={isSurfacesDialogOpen} onOpenChange={setIsSurfacesDialogOpen} />
+    </>}>
       <DndContext sensors={sensors} collisionDetection={collisionDetection} modifiers={[horizontal ? restrictToHorizontalRail : restrictToVerticalRail]} onDragStart={handleDragStart} onDragCancel={handleDragCancel} onDragEnd={handleDragEnd}>
         {groups.map((group, groupIndex) => (
           <React.Fragment key={contextSurfaceGroup(group[0])}>
@@ -572,42 +584,6 @@ export const ContextPanelRail: React.FC = () => {
           </React.Fragment>
         ))}
       </DndContext>
-      </ScrollShadow>
-      <ScrollShadowBands surface="var(--background)" size={RAIL_SCROLL_FADE_PX} orientation={horizontal ? 'horizontal' : 'vertical'} />
-      </div>
-      {detachPanel.available || inContextWindow ? (
-        <Tooltip delayDuration={RAIL_TOOLTIP_DELAY_MS}>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label={inContextWindow ? t('contextPanel.window.return') : t('contextPanel.window.open')}
-              onClick={inContextWindow ? returnPanelToOwner : detachPanel.detach}
-              className="oc-quiet-icon flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:text-foreground"
-            >
-              <Icon name={inContextWindow ? 'picture-in-picture-2' : 'external-link'} className="size-[1.0625rem]" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side={tooltipSide} sideOffset={8}>
-            {inContextWindow ? t('contextPanel.window.return') : t('contextPanel.window.open')}
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
-      <Tooltip delayDuration={RAIL_TOOLTIP_DELAY_MS}>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label={t('contextRail.configure.open')}
-            onClick={() => setIsSurfacesDialogOpen(true)}
-            className="oc-quiet-icon flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:text-foreground"
-          >
-            <Icon name="list-settings" className="size-[1.0625rem]" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side={tooltipSide} sideOffset={8}>
-          {t('contextRail.configure.open')}
-        </TooltipContent>
-      </Tooltip>
-      <ContextRailSurfacesDialog open={isSurfacesDialogOpen} onOpenChange={setIsSurfacesDialogOpen} />
-    </nav>
+    </PanelRail>
   );
 };

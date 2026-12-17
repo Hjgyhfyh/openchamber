@@ -1,3 +1,4 @@
+import { DesktopSettingsColumns } from './DesktopSettingsColumns';
 import { SETTINGS_DETAIL_HISTORY_KEY, getSettingsDetailHistoryEntry, getCurrentHistoryState } from './settings-detail-history';
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -1065,29 +1066,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
         {isMobile ? (
           mobileStage === 'nav' ? renderMobileStage() : withMachineTarget(renderMobileStage())
         ) : (
-          <>
-            <div
-              className={cn(
-                'relative flex h-full min-h-0 w-36 min-w-36 flex-col overflow-hidden border-e sm:w-64 sm:min-w-64',
-                isDesktopApp
-                  ? 'bg-sidebar'
-                  : runtimeCtx.isVSCode
-                    ? 'bg-background'
-                    : 'bg-sidebar',
-              )}
-              style={{
-                borderColor: 'var(--interactive-border)',
-              }}
-            >
-              <ErrorBoundary>
-                {renderSettingsNav()}
-              </ErrorBoundary>
-            </div>
-
-            <div className="flex-1 overflow-hidden bg-background">
-              {withMachineTarget(renderDesktopContent())}
-            </div>
-          </>
+          <DesktopSettingsColumns sidebar={renderSettingsNav()} useCanvas={!isDesktopApp && runtimeCtx.isVSCode}>
+            {withMachineTarget(renderDesktopContent())}
+          </DesktopSettingsColumns>
         )}
       </div>
     </div>

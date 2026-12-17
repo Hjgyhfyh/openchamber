@@ -1,22 +1,26 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { clampPercent, resolveUsageTone } from '@/lib/quota';
+import { clampPercent, resolveUsageTone } from '@/lib/quota/percent';
 
 interface UsageProgressBarProps {
   percent: number | null;
   tonePercent?: number | null;
+  continuous?: boolean;
   className?: string;
 }
 
 export const UsageProgressBar: React.FC<UsageProgressBarProps> = ({
   percent,
   tonePercent,
+  continuous,
   className,
 }) => {
   const clamped = clampPercent(percent) ?? 0;
   const tone = resolveUsageTone(tonePercent ?? percent);
 
-  const fillStyle = tone === 'critical'
+  const fillStyle = continuous
+    ? { backgroundColor: `color-mix(in oklch, var(--status-success), var(--status-error) ${clamped}%)` }
+    : tone === 'critical'
     ? { backgroundColor: 'var(--status-error)' }
     : tone === 'warn'
       ? { backgroundColor: 'var(--status-warning)' }
