@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -26,6 +27,18 @@ async function exercise(page) {
   };
 
   await wait("document.querySelector('dialog[open] footer button')");
+  const fieldLabels = await run("Array.from(document.querySelectorAll('dialog .connection-fields .connection-field>span'), node => node.textContent.trim())");
+  assert.deepEqual(fieldLabels, ['Имя профиля','Адрес HTTP MCP','Способ входа']);
+  assert.equal(await run("document.querySelector('dialog select')?.value"), 'oauth');
+  assert.equal(await run("Boolean(document.querySelector('dialog .connection-section .connection-secret'))"), false);
+  assert.match(await run("document.querySelector('dialog').innerText"), /вручную создавать клиент и копировать Bearer-токен не нужно/);
+  if (process.env.PERSONAL_SHOTS) {
+    await wait("document.querySelector('dialog .connection-fields input')?.getBoundingClientRect().width > 0");
+    await run("document.querySelector('dialog .connection-section').scrollIntoView({block:'start'})");
+    await delay(350);
+    await mkdir(process.env.PERSONAL_SHOTS, { recursive:true });
+    await writeFile(join(process.env.PERSONAL_SHOTS,'connections-oauth.png'), (await page.capturePage()).toPNG());
+  }
   await run("document.querySelector('dialog footer button').click()");
   await wait("!document.querySelector('dialog')");
   for (const selector of [
@@ -101,7 +114,7 @@ setTimeout(() => fail(new Error('Desktop startup timed out')), 45000).unref();
 app.once('browser-window-created', (_, win) => {
   win.webContents.once('did-finish-load', () => {
     exercise(win.webContents).then(() => {
-      console.log('Passed desktop layout, model search, attachment removal and first conversation preview.');
+      console.log('Passed Connections OAuth fields, desktop layout, model search, attachment removal and first conversation preview.');
       app.exit(0);
     }, fail);
   });

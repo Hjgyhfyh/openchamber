@@ -52,6 +52,19 @@ option { color: var(--foreground); background: var(--background) }
   .form section { margin-block: 1rem 1.375rem }
   .form .row+.row { margin-block-start: .4rem }
   .form textarea { margin-block-start: .5rem; font-family: Consolas, monospace }
+  .connection-section { padding-block-start: .75rem; border-block-start: 1px solid var(--interactive-border) }
+  .connection-copy { margin-block: .5rem .875rem }
+  .connection-help { display: block; margin-block: .5rem .75rem; line-height: 1.55 }
+  .connection-fields { display: grid; grid-template-columns: minmax(7.5rem, .8fr) minmax(14rem, 2fr); gap: .75rem; margin-block: .8rem }
+  .connection-mode { grid-column: 1 / -1; max-inline-size: 15rem }
+  .connection-field { display: flex; flex-direction: column; align-items: stretch; gap: .35rem; min-inline-size: 0; padding: 0; color: var(--muted-foreground); font-size: .75rem }
+  .connection-field>span { line-height: 1.35 }
+  .connection-field input, .connection-field select { inline-size: 100%; min-block-size: 2.25rem; padding: .45rem .7rem }
+  .connection-secret { flex: 1; min-inline-size: 10rem }
+  .connection-action-row { display: flex; align-items: flex-end; gap: .625rem; min-inline-size: 0; margin-block: .625rem .25rem }
+  .connection-action-row button { flex: none }
+  .connection-checkbox { margin-block-start: .25rem; color: var(--foreground) }
+  .connection-help+ .connection-action-row { margin-block-start: .75rem }
 }
 .meters { display: flex; align-items: center; flex: none; gap: .12rem; font-variant-numeric: tabular-nums }
 .meters button { gap: .375rem; font-size: .75rem }

@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { isRecord, isString } from '../lib/shared/object-guards.ts';
 import { digest, fail, redact } from './boundary.mjs';
 
 export class Profile {
@@ -50,7 +51,21 @@ export class Profile {
     return key ? digest([name, key]).slice(0, 24) : null;
   }
 
-  clean(value) { return redact(value, [...this.secrets.values()]); }
+  clean(value) {
+    const secrets = [...this.secrets.values()];
+    const collect = item => {
+      if (Array.isArray(item)) { for (const child of item) collect(child); return; }
+      if (!isRecord(item)) return;
+      for (const [key, child] of Object.entries(item)) {
+        if (isString(child) && /^(?:access[_-]?token|refresh[_-]?token|id[_-]?token|token|client[_-]?secret|secret|password|authorization|api[_-]?key)$/i.test(key) && child) secrets.push(child);
+        else collect(child);
+      }
+    };
+    for (const raw of this.secrets.values()) {
+      try { collect(JSON.parse(raw)); } catch { continue; }
+    }
+    return redact(value, secrets);
+  }
 
   begin(id, session) { this.db.prepare('INSERT INTO pending VALUES (?,?,?)').run(id, session, Date.now()); }
   done(id) { this.db.prepare('DELETE FROM pending WHERE id=?').run(id); }

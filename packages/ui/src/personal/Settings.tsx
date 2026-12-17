@@ -25,6 +25,8 @@ function Connections({ openRag, state, act, refresh, close, notify, initial, cho
   const [name, rename] = React.useState(initial?.name ?? t('brand'));
   const [url, address] = React.useState(initial?.url ?? '');
   const [legacy, sse] = React.useState(initial?.sse ?? false);
+  const [mcpAuth, setMcpAuth] = React.useState<'anonymous'|'bearer'|'oauth'>(
+    initial?.auth ?? (initial?.authenticated ? 'bearer' : 'oauth'));
   const [busy, checking] = React.useState(false);
   const [status, report] = React.useState<Record<string,string>>({});
   const [current, select] = React.useState(initial?.id ?? '');
@@ -34,13 +36,14 @@ function Connections({ openRag, state, act, refresh, close, notify, initial, cho
     address(profile?.url ?? '');
     rename(profile?.name ?? t('brand'));
     sse(profile?.sse ?? false);
+    setMcpAuth(profile?.auth ?? (profile?.authenticated ? 'bearer' : 'oauth'));
     set(prev => ({ ...prev, mcp: '' }));
     report({});
   }
   async function save(only?: ProviderName | 'mcp', remove = false) {
     checking(true);
     const result: Record<string,string> = {};
-    async function check(key: ProviderName | 'mcp') {
+      async function check(key: ProviderName | 'mcp') {
       try {
         const value = remove ? '' : values[key] || undefined;
         if (key === 'mcp') {
@@ -49,10 +52,12 @@ function Connections({ openRag, state, act, refresh, close, notify, initial, cho
             change();
             choose('');
           } else {
-            const profile = await act<string>('profile', { id: current || undefined, name, url, sse: legacy, token: value });
+            const profile = await act<string>('profile', { id: current || undefined, name, url, sse: legacy,
+              auth: mcpAuth, token: mcpAuth === 'bearer' ? value : undefined });
             if (current && current !== profile) notify(t('newIdentity'));
             select(profile);
             choose(profile);
+            setMcpAuth(mcpAuth);
             result.mcp = 'online';
           }
         } else await act('provider', { provider: key, key: value });
@@ -70,30 +75,34 @@ function Connections({ openRag, state, act, refresh, close, notify, initial, cho
       if (!only && !Object.values(result).some(code => code !== 'online')) close();
     } finally { checking(false); }
   }
-  const keyField = (key: ProviderName | 'mcp', connected: boolean) => <div className="row">
-    <input className="grow" type="password" autoComplete="new-password" spellCheck={false}
-      aria-label={label(key) + ' · ' + t('key')} placeholder={connected ? t('replace') : t(key === 'mcp' ? 'bearer' : 'key')}
-      value={values[key] ?? ''} onChange={event => set({ ...values, [key]: event.target.value })}/>
-    <Button variant="outline" type="button" disabled={busy || (!connected && !values[key] && key !== 'mcp')}
-      onClick={() => void save(key)}>{t('check')}</Button>
-    {connected && <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => void save(key, true)}>{t('disconnect')}</Button>}
+  const keyField = (key: ProviderName | 'mcp', connected: boolean, actions = true) => <div className="connection-action-row">
+    <label className="connection-field connection-secret"><span>{t(key === 'mcp' ? 'bearerField' : 'key')}</span>
+      <input className="grow" type="password" autoComplete="new-password" spellCheck={false}
+        aria-label={label(key) + ' · ' + t('key')} placeholder={connected ? t('replace') : t(key === 'mcp' ? 'bearer' : 'key')}
+        value={values[key] ?? ''} onChange={event => {
+          set({ ...values, [key]: event.target.value });
+          if (key === 'mcp' && event.target.value) setMcpAuth('bearer');
+        }}/></label>
+    {actions && <Button variant="outline" type="button" disabled={busy || (!connected && !values[key] && key !== 'mcp')}
+      onClick={() => void save(key)}>{t('check')}</Button>}
+    {actions && connected && <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => void save(key, true)}>{t('disconnect')}</Button>}
   </div>;
   const provider = (p: typeof state.providers[number]) => <section key={p.name}>
     <div className="row"><Icon name={p.name === 'go' ? 'flashlight' : 'chat-3'}/><b>{t(p.name)}</b>
       <small>{p.connected && '••• ' + p.account?.slice(-5)} {label(status[p.name] ?? (p.status === 'listed' ? 'checked' : p.status))}</small></div>
-    <p>{t(descriptions[p.name])}</p>
+    <p className="connection-copy">{t(descriptions[p.name])}</p>
     {keyField(p.name, p.connected)}
   </section>;
   return <><div className="scroll form">
     <p className={state.secure ? 'muted' : 'warning'}>{t(state.secure ? 'protected' : 'sessionOnly')}</p>
     {state.vaultError && <p className="warning">{t('decrypt')}</p>}
     {state.providers.filter(p => p.name === 'go').map(provider)}
-    <section>
+    <section className="connection-section">
       <div className="row"><Icon name="gamepad"/><b>{t('brand')}</b><small>{label(status.mcp ?? (existing?.catalog ? 'online' : ''))}</small>
         {state.profiles.length > 0 && <select className="push" value={current} onChange={e => change(state.profiles.find(p => p.id === e.target.value))}>
           <option value="">{t('addProfile')}</option>{state.profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>}</div>
-      <p>{t('allow')}</p>
+      <p className="connection-copy">{t('allow')}</p>
       <div className="row">
         <Button size="sm" variant="outline" disabled={busy} onClick={async () => {
           checking(true);
@@ -108,11 +117,33 @@ function Connections({ openRag, state, act, refresh, close, notify, initial, cho
           {candidates.map((item, index) => <option key={item.name} value={index}>{item.name} · {item.url}</option>)}
         </select>}
       </div>
-      <small>{t('configHint')}</small>
-      <div className="row"><input aria-label={t('profileName')} value={name} onChange={e => rename(e.target.value)}/>
-        <input className="grow" dir="ltr" type="url" disabled={Boolean(existing)} placeholder={t('address')} value={url} onChange={e => address(e.target.value)}/></div>
-      {keyField('mcp', Boolean(existing))}
-      <label><input disabled={Boolean(existing)} type="checkbox" checked={legacy} onChange={e => sse(e.target.checked)}/>{t('legacy')}</label>
+      <div className="connection-fields">
+        <label className="connection-field"><span>{t('profileName')}</span>
+          <input value={name} onChange={e => rename(e.target.value)}/></label>
+        <label className="connection-field"><span>{t('address')}</span>
+          <input dir="ltr" type="url" disabled={Boolean(existing)} placeholder={t('address')} value={url} onChange={e => address(e.target.value)}/></label>
+        <label className="connection-field connection-mode"><span>{t('authMode')}</span>
+          <select value={mcpAuth} onChange={e => {
+            const mode = e.target.value;
+            if (mode === 'anonymous' || mode === 'bearer' || mode === 'oauth') setMcpAuth(mode);
+          }}>
+            <option value="oauth" disabled={legacy}>{t('oauthMode')}</option>
+            <option value="anonymous">{t('anonymousMode')}</option>
+            <option value="bearer">{t('bearerMode')}</option>
+          </select></label>
+      </div>
+      {mcpAuth === 'oauth' ? <p className="connection-help">{t('oauthHint')}</p> :
+        mcpAuth === 'bearer' && keyField('mcp', Boolean(existing?.token && existing?.auth === 'bearer'), false)}
+      <div className="connection-action-row">
+        <Button variant="outline" type="button" disabled={busy || !url || mcpAuth === 'bearer' && !values.mcp && !existing?.token}
+          onClick={() => void save('mcp')}>{t(mcpAuth === 'oauth' ? 'loginOAuth' : 'check')}</Button>
+        {existing && <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => void save('mcp', true)}>{t('disconnect')}</Button>}
+      </div>
+      <label className="connection-checkbox"><input disabled={Boolean(existing)} type="checkbox" checked={legacy} onChange={e => {
+        sse(e.target.checked);
+        if (e.target.checked && mcpAuth === 'oauth') setMcpAuth('anonymous');
+      }}/>{t('legacy')}</label>
+      <small className="connection-help">{t('configHint')}</small>
       {existing?.catalog?.map(item => <details key={item.signature}>
         <summary><label><input type="checkbox" disabled={!item.eligible} checked={existing.approved.includes(item.signature)}
           onChange={async e => {
@@ -126,7 +157,7 @@ function Connections({ openRag, state, act, refresh, close, notify, initial, cho
     {state.providers.filter(p => p.name !== 'go').map(provider)}
     <p>{t('ragDesc')}</p>
     <Button size="sm" variant="outline" onClick={() => {close(); openRag();}}>{t('ragSelect')}</Button>
-    <section><Button variant="outline" disabled={busy} onClick={async () => {
+    <section className="connection-section"><Button variant="outline" disabled={busy} onClick={async () => {
       checking(true);
       try {
         const count = await act<number>('archive');

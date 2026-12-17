@@ -44,7 +44,14 @@ function start() {
       notification.show();
     }
   };
-  const runtime = new Runtime(profile, emit);
+  const openOAuth = async raw => {
+    let url;
+    try { url = new URL(raw); } catch { fail('url'); }
+    const loopback = ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+    if (url.username || url.password || url.hash || url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) fail('url');
+    await shell.openExternal(url.href);
+  };
+  const runtime = new Runtime(profile, emit, openOAuth);
   const knowledge = new Knowledge(root, profile, emit);
   const weights = new Weights(knowledge);
   app.on('will-quit',() => weights.stop());

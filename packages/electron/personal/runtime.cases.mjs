@@ -2,6 +2,7 @@ import { estimateCost } from '../../web/server/personal/meter.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import './oauth.cases.mjs';
 import { remoteProfiles, connect, bindTools } from '../../web/server/personal/bridge.mjs';
 import { assemble, generate, Runs } from '../../web/server/personal/engine.mjs';
 

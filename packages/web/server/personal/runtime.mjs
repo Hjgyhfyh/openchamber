@@ -2,7 +2,7 @@ import { Projects } from './project.mjs';
 import { ContextFilter, sorting } from './filter.mjs';
 import { Explanations, guide, mergeGuide } from './explanation.mjs';
 import { z } from 'zod';
-import { bindTools, connect } from './bridge.mjs';
+import { bindTools, connect, createOAuthProvider } from './bridge.mjs';
 import { checkPolicy, digest, endpoint, errorCode, fail, redact } from './boundary.mjs';
 import { generate, assemble, models, routes, Runs } from './engine.mjs';
 import { classify, classifyText, estimateCost, Quota } from './meter.mjs';
@@ -13,6 +13,7 @@ const providerName = z.enum(['go','openai','openrouter','zen','jev']);
 const credentials = z.object({ provider: providerName, key: z.string().max(8192).optional() });
 const profileForm = z.object({
   name: short.min(1), url: short, id: id.optional(), sse: z.boolean(), token: z.string().max(8192).optional(),
+  auth: z.enum(['anonymous','bearer','oauth']).optional(),
 });
 const block = z.object({ cardRevision:short.optional(), memory:id.optional(), memoryRoute:z.object({session:id,profile:id,target:short}).optional(), event:id.optional(), role: z.enum(['user','assistant']), text: z.string(), source: short });
 const packet = z.object({
@@ -37,10 +38,11 @@ export class Runtime {
   bridges = new Map();
   checking = new Set();
   classifications = new Map();
-  constructor(profile, emit) {
+  constructor(profile, emit, openExternal) {
     this.store = profile;
     this.projects = new Projects(profile);
     this.emit = emit;
+    this.openExternal = openExternal;
     this.quota = new Quota(profile);
   }
   get busy() { return this.filter.controllers.size > 0 || this.explanations.active.size > 0 || this.runs.active.size > 0 || this.classifications.size > 0; }
@@ -87,7 +89,7 @@ export class Runtime {
 
   async profile(data) {
     checkPolicy();
-    const { id: existing, url, name, sse, token } = profileForm.parse(data);
+    const { id: existing, url, name, sse, token, auth } = profileForm.parse(data);
     const profileId = existing || crypto.randomUUID();
     if (this.runs.active.has('work') || this.checking.has(profileId)) fail('busy');
     const profiles = this.store.get('profiles', []);
@@ -96,28 +98,43 @@ export class Runtime {
     const address = endpoint(url).href;
     if (old && (old.url !== address || old.sse !== sse)) fail('newProfile');
     const previous = this.store.secrets.get(profileId);
-    const secret = token?.trim() ?? previous;
-    if (old?.authenticated && !secret) fail('denied');
-    const changed = old && secret !== previous;
-    const next = { id: changed ? crypto.randomUUID() : profileId, name, url: address, sse, authenticated:Boolean(secret),
+    const oldAuth = old?.auth ?? (old?.authenticated ? 'bearer' : 'anonymous');
+    const mode = auth ?? (token?.trim() ? 'bearer' : oldAuth);
+    const secret = mode === 'bearer' ? token?.trim() ?? (oldAuth === 'bearer' ? previous : undefined) : undefined;
+    if (mode === 'bearer' && !secret) fail('denied');
+    if (mode === 'oauth' && sse) fail('oauthHttp');
+    const changed = Boolean(old && (mode !== oldAuth || mode === 'bearer' && secret !== previous));
+    const next = { id: changed ? crypto.randomUUID() : profileId, name, url: address, sse, auth:mode,
+      authenticated: mode === 'oauth' || Boolean(secret),
       approved: changed ? [] : old?.approved ?? [] };
 
     this.checking.add(profileId);
     try {
       const current = this.bridges.get(profileId);
+      let oauth;
+      if (mode === 'oauth') {
+        oauth = createOAuthProvider(next, oldAuth === 'oauth' ? previous : undefined, this.openExternal,
+          value => this.store.secret(next.id, value));
+        try { await oauth.authorize(); }
+        catch (error) {
+          if (!old || changed) this.store.secret(next.id, '');
+          else if (oldAuth === 'oauth') this.store.secret(profileId, previous ?? '');
+          throw error;
+        }
+      }
       const bridge = await connect(next, secret, () => {
         if (this.bridges.get(next.id) !== bridge) return;
         this.projects.disconnected(next.id);
         this.bridges.delete(next.id);
         void bridge.close().catch(() => {});
         this.emit({ kind: 'refresh' });
-      });
-      const secrets = [token?.trim(),...this.store.secrets.values()];
-      if (digest(redact([next,bridge.catalog],secrets)) !== digest([next,bridge.catalog])) {
+      }, oauth?.provider);
+      const profileData = [next,bridge.catalog];
+      if (digest(this.store.clean(profileData)) !== digest(profileData)) {
         await bridge.close().catch(() => {});
         fail('secret');
       }
-      this.store.secret(next.id, token?.trim());
+      this.store.secret(next.id, mode === 'oauth' ? oauth.saved() : secret);
       this.store.set('profiles', [...this.store.get('profiles', []).filter(row => row.id !== profileId), next]);
       if (changed) {
         this.bridges.delete(profileId);
@@ -127,6 +144,9 @@ export class Runtime {
       this.bridges.set(next.id, bridge);
       await current?.close().catch(() => {});
       return next.id;
+    } catch (error) {
+      if (!old || changed) this.store.secret(next.id, '');
+      throw error;
     } finally { this.checking.delete(profileId); }
   }
 

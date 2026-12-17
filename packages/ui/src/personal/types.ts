@@ -3,7 +3,7 @@ import type { Label } from '../lib/i18n/personal-ru';
 
 export type Mode = 'work' | 'chat';
 export type Tool = { name: string; input: z.infer<ReturnType<typeof z.json>>; description: string; eligible: boolean; readOnly: boolean; targets: string[]; field?: string; signature: string };
-export type Profile = { name: string; id: string; url: string; catalog?: Tool[]; sse: boolean; approved: string[]; token: boolean };
+export type Profile = { name: string; id: string; url: string; catalog?: Tool[]; sse: boolean; auth?: 'anonymous'|'bearer'|'oauth'; authenticated?: boolean; approved: string[]; token: boolean };
 export type ProviderName = 'go' | 'openai' | 'openrouter' | 'zen' | 'jev';
 type Model = { id: string; formats: string[]; pricing?: { input: string; output: string } };
 export type Provider = { name: ProviderName; connected: boolean; status: string; account?: string; catalog: Model[] };
@@ -39,7 +39,7 @@ export type Block = { cardRevision?:string; automatic?:boolean; rag?:boolean; pi
 export type Attachment = { type: string; name: string; data: string };
 export type Note = { id: string; text: string; source: string; category: 'notes' | 'tasks' | 'memory' };
 type ConnectionInput = { provider: ProviderName; key?: string } |
-  { id?: string; name: string; url: string; token?: string; sse: boolean } | { profile: string; approved?: string[] };
+  { id?: string; name: string; url: string; token?: string; sse: boolean; auth?: 'anonymous'|'bearer'|'oauth' } | { profile: string; approved?: string[] };
 type TurnInput = { session: string; kind: Mode | 'explain' | 'jev'; input: string; attachments: Attachment[];
   provider: ProviderName; model: string; blocks: Block[]; target: string; profile?: string; confirm?: string };
 export type SelectionInput = { session:string; ids:string[]; excerpt?:string; model:string; limit:number; confirm?:string;
