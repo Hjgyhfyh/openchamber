@@ -24,8 +24,18 @@ import { tokens, when } from './format';
 import { Icon } from '@/components/icon/Icon';
 import { label, t } from '../lib/i18n/personal-ru';
 import { Settings } from './Settings';
-import { ContextEntries, Frame, Inspector, Meters, Costs, KnowledgePanel, Timeline } from './Panels';
-import type { Action, Payload, Attachment, Block, Bridge, Entry, Mode, Note, ProviderName, Section, Session, Snapshot, State } from './types';
+import { ContextEntries, Frame, Inspector, Meters, Costs } from './Panels';
+import { reference, foldRows, part, fileData } from './context';
+import { KnowledgePanel } from './KnowledgePanel';
+import type { RagSettings, Evidence, Job } from './types';
+import { Memory, ProjectMap } from './Project';
+import { Compare, ComparisonLine, FilterOptions } from './Filters';
+import type { Approval, FilterSettings } from './types';
+import { Why } from './Why';
+import type { SelectionInput } from './types';
+import { Timeline, ToolEvidence } from './Trace';
+import { AnalysisPanel } from './AnalysisPanel';
+import type { Action, Explanation, Payload, Attachment, Block, Bridge, Entry, Mode, Note, ProviderName, Section, Session, Snapshot, State } from './types';
 
 function read<T>(key: string, initial: T): T {
   const value = localStorage.getItem('roblox.' + key);
@@ -42,18 +52,7 @@ function fresh(kind: Mode, profile?: string, target = ''): Session {
   return { session: crypto.randomUUID(), kind, profile, target };
 }
 
-function fileData(file: File): Promise<Attachment> {
-  const type = file.type || 'text/plain';
-  if (!/^(image|audio|video)\//.test(type)) return file.text().then(data => ({type:'text/plain', name:file.name, data}));
-  return new Promise((resolve,reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ name:file.name, type, data:String(reader.result) });
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-type Panel = 'recent'|'context'|'knowledge'|'costs'|Note['category'];
+type Panel = 'projectMap'|'recent'|'context'|'knowledge'|'costs'|Note['category'];
 type HistorySelection = { address: string; enabled: boolean; excluded: string[]; prompt: boolean };
 type Draft = { input: string; files: Attachment[]; extra: Block[]; address: string };
 
@@ -100,6 +99,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
   const previousRecipient = React.useRef<{ session: string; account?: string }>(undefined);
   const [entries, history] = React.useState<Entry[]>([]);
   const [partial, stream] = React.useState<Record<string,string>>({});
+  const [historyCount, reveal] = React.useState(100);
   const [query, search] = React.useState('');
   const [modelSearch, findModel] = React.useState('');
   const [chatSearch, filter] = React.useState('');
@@ -116,6 +116,17 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
   function selectHistory(enabled: boolean, excluded: string[], prompt: boolean) {
     setSelections(previous => ({ ...previous, [session]: { address, enabled, excluded, prompt } }));
   }
+  const [ragOptions,setRag] = useLocal<Record<string,RagSettings>>('ragOptions',{});
+  const rag = ragOptions[session] ?? {mode:'off',profile:'fast'};
+  const [autoEvidence,present] = React.useState<Evidence>();
+  const [job,progress] = React.useState<Job>();
+  const ragVersion = React.useRef(0);
+  const [approval,approve] = React.useState<Approval>();
+  const [compare,compareStep] = React.useState<Entry>();
+  const [markers,annotate] = useLocal<Record<string,import('./types').Mark>>('markers',{});
+  const [stage,setStage] = React.useState('');
+  const [filterPrefs,setFilter] = React.useState<FilterSettings>();
+  const [review,setReview] = React.useState<Explanation>();
   const [checked, mark] = React.useState<string[]>([]);
   const [notes, write] = React.useState<Note[]>(() => read('notes',[]));
   const [note, edit] = React.useState('');
@@ -174,6 +185,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
   },[workModel,work,model,pickWork]);
   React.useEffect(() => {
     let mounted = true;
+    void act<FilterSettings>('filterPrefs',session).then(prefs => { if (mounted) setFilter(prefs); });
     void act<Entry[]>('history',session).then(items => {
       if (!mounted) return;
       history(currentItems => {
@@ -205,6 +217,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
       return bound || !input ? remaining : [...remaining, { ...current, title:t('draft') }];
     });
     const resume = drafts.current.get(next.session);
+    if (side==='projectMap' && next.kind==='chat') panel('recent');
     choose(next);
     type(resume?.input ?? read('input.' + next.session,''));
     const dest = next.kind === 'work' ? 'go' : read<ProviderName>('chatProvider.' + next.session,'go');
@@ -213,36 +226,47 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
     const match = JSON.stringify([state?.providers.find(p => p.name === dest)?.account,dest,nextModel]) === resume?.address;
     attach(match ? resume.files : []);
     include(match ? resume.extra : []);
-    findModel(''); history([]); stream({}); mark([]); load([]); highlight(''); inspect(undefined); expand(100);
+    ragVersion.current++; present(undefined);
+    approve(undefined); compareStep(undefined); setStage(''); setFilter(undefined);
+    findModel(''); history([]); stream({}); mark([]); setReview(undefined); load([]); highlight(''); inspect(undefined); expand(100); reveal(100);
+  }
+  function changeRoute(next: Session) {
+    clearRag(false); include([]); load([]); setReview(undefined); sourceVersion.current++; choose(next);
   }
   function changeProfile(id: string) {
     if (current.profile === id) return;
     if (bound || !work) switchTo(fresh('work',id));
-    else choose({ ...current, profile:id, target:'' });
+    else { changeRoute({ ...current, profile:id, target:'' }); }
   }
   React.useEffect(() => bridge.listen(item => {
+    if (item.kind==='knowledge') { progress(item.job); return; }
+    if (item.kind === 'review' || item.kind === 'reviewDone') {
+      void refresh();
+      if (item.session !== session) return;
+      approve(item.review); compareStep(undefined); setStage('');
+      if (item.review) { openPanel('context'); onNextFrame(() => document.querySelector('.comparison')?.scrollIntoView()); }
+      return;
+    }
+    if (item.kind === 'filtering') { if (item.session === session) setStage(item.stage ?? ''); return; }
     if (item.kind === 'open') {
       const next = state?.sessions.find(row => row.session === item.session);
       if (next) switchTo(next);
     } else if (item.kind === 'failure') notify(label(item.status));
     else if (item.kind === 'update') setState(old => old && item.state ? { ...old, update:item.state } : old);
     else {
-      if (['end','input','refresh','step'].includes(item.kind)) void refresh();
+      if (['end','input','refresh','step','request'].includes(item.kind)) void refresh();
       if (item.session !== session || item.kind === 'refresh') return;
+      if (item.kind === 'request' || item.kind === 'end') setStage('');
       if (item.kind === 'delta') stream(prev => ({ ...prev, [item.run]:item.text ?? '' }));
       else {
         if (item.kind === 'end' || item.kind === 'message') stream(prev => ({ ...prev, [item.run]:'' }));
-        if (item.kind === 'end' && item.status !== 'ok') notify(label(item.status));
-        if (item.kind === 'input' && item.mode === kind) { type(''); include([]); attach([]); }
+        if (item.kind === 'end' && item.status !== 'ok' && item.mode !== 'explain') notify(label(item.status));
+        if (item.kind === 'input' && item.mode === kind) { type(''); include(rows => rows.filter(row => row.pinned)); attach([]); }
         history(old => old.at(-1)?.seq && old.at(-1)!.seq >= item.seq ? old : [...old,item]);
       }
     }
   }));
-  function part(item: Entry): Block {
-    const temporarySession = item.kind === 'result' || (item.kind === 'input' && item.mode === 'explain') ? item.session : undefined;
-    return { temporarySession, role:item.kind === 'message' ? 'assistant' : 'user', text:item.text ?? '', source:(item.name || item.model || item.mode) + ' · ' + item.id };
-  }
-  const eligible = entries.filter(row => row.provider === provider && row.model === model && row.account === recipient?.account && row.mode === kind && (row.kind === 'input' || row.kind === 'message') && row.text);
+  const eligible = React.useMemo(() => entries.filter(row => row.provider === provider && row.model === model && row.account === recipient?.account && row.mode === kind && (row.kind === 'input' || row.kind === 'message') && row.text),[entries,provider,model,recipient?.account,kind]);
   const included = withHistory ? eligible.filter(row => !without.includes(row.id)) : [];
   const blocks = [...included.map(part),...extra];
   const packet = { session, kind, profile:current.profile, target:current.target, input, attachments:files, provider,
@@ -252,7 +276,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
     sourceVersion.current++;
     const clear = (items: Block[]) => items.filter(item => item.temporarySession !== session);
     for (const value of drafts.current.values()) value.extra = clear(value.extra);
-    include(clear); inspect(undefined); mark([]); load([]); highlight('');
+    include(clear); compareStep(undefined); inspect(undefined); mark([]); setReview(undefined); load([]); highlight('');
     await act('forget',session);
     const entries = await act<Entry[]>('history',session);
     if (last.current === session) history(entries);
@@ -263,10 +287,39 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
     if (last.current === session && activeAddress.current === address && version === sourceVersion.current) load(source);
   }
   function add(block: Block) {
-    include(prev => [...prev.filter(b => b.source !== block.source || b.text !== block.text),block]);
+    include(prev => [...prev.filter(b => b.text!==block.text || !b.rag && b.source!==block.source),block]);
     notify(t('inserted'));
   }
+  function clearRag(all:boolean) {
+    ragVersion.current++;
+    const clean = (items:Block[]) => items.filter(item => !item.rag && item.source!=='Executor RAG');
+    if (all) for (const draft of drafts.current.values()) draft.extra=clean(draft.extra);
+    include(clean); inspect(undefined); present(undefined);
+  }
+  function clearAutomatic() {
+    ragVersion.current++; previewVersion.current++; present(undefined); include(rows => rows.filter(row => !row.automatic));
+  }
+  function editInput(value:string) {
+    if (input!==value) clearAutomatic();
+    type(value);
+  }
+  function saveRag(value:RagSettings) {
+    if (value.mode==='off' || rag.profile!==value.profile) clearRag(false);
+    else if (value.mode!==rag.mode) clearAutomatic();
+    setRag(prev => ({...prev,[session]:value}));
+  }
+  async function enrich(next:typeof packet) {
+    if (rag.mode!=='auto' || next.blocks.some(row => row.rag)) return next;
+    const generation = ragVersion.current;
+    const result = await act<Evidence>('search',{query:next.input,profile:rag.profile,automatic:true}).catch(() => undefined);
+    if (generation!==ragVersion.current || last.current!==session || address!==activeAddress.current) throw new Error('stale');
+    present(result);
+    if (!result?.context) { notify(t(result ? 'nothing':'ragFail')); return next; }
+    const block={...reference(result),automatic:true};
+    return {...next,blocks:[...next.blocks,block]};
+  }
   function resetContext() {
+    saveRag({mode:'off',profile:rag.profile});
     selectHistory(false, [], false); include([]); attach([]); load([]); inspect(undefined);
   }
   const previewVersion = React.useRef(0);
@@ -275,7 +328,9 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
     const generation = ++previewVersion.current;
     pending(true);
     try {
-      const result = await act<Snapshot>('preview',{ ...next, model:model || '—' });
+      const ready=omitted ? next : await enrich(next);
+      if (ready!==next) include(prev => [...prev,...ready.blocks.slice(next.blocks.length)]);
+      const result = await act<Snapshot>('preview',{ ...ready, model:model || '—' });
       if (last.current === session && activeAddress.current === address && generation === previewVersion.current) {
         inspect({ ...result, provider, previous:snapshot?.previous ?? snapshot?.body,
           removed:omitted ? [...snapshot?.removed ?? [],omitted] : snapshot?.removed });
@@ -297,7 +352,10 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
     }
     const turn = included[index];
     if (turn) selectHistory(true,[...without,turn.id],conversationPrompt);
-    else include(extra.filter((_,i) => i !== index - included.length));
+    else {
+      include(extra.filter((_,i) => i !== index - included.length));
+      if (blocks[index]?.rag) setRag(prev => ({...prev,[session]:{...rag,mode:'manual'}}));
+    }
     void preview({ ...packet,blocks:blocks.filter((_,i) => i !== index) },turn ? undefined : blocks[index]?.text);
   }
   async function send(confirm?: string) {
@@ -309,11 +367,42 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
     }
     pending(true);
     try {
-      await act('start',{ ...packet, confirm });
+      const ready=confirm ? packet : await enrich(packet);
+      await act('start',{ ...ready, confirm });
       inspect(undefined); await refresh();
     } catch { inspect(undefined); } finally { pending(false); }
   }
-  async function manual(mode: 'jev'|'explain', text: string) {
+  function jump(id:string) {
+    const row = entries.find(e => e.id === id);
+    if (!row) return notify(t('unavailable'));
+    const target = row.kind === 'tool' ? entries.find(e => e.kind === 'result' && e.call === row.call && e.run === row.run) ?? row : row;
+    const parent=hiddenRows.has(id) ? [...folded].find(([,ids]) => ids.includes(id))?.[0] : undefined;
+    const first=parent ? entries.find(e => e.id===parent) : target;
+    expand(n => Math.max(n,entries.length-entries.indexOf(first ?? target)));
+    onNextFrame(() => {
+      const element=document.getElementById(target.id);
+      if (!element) return notify(t('unavailable'));
+      const details=element.closest('details');
+      if (details) details.open=true;
+      element.scrollIntoView({block:'center'});
+    });
+  }
+  async function explain(ids:string[],excerpt?:string,additions?:SelectionInput['additions'],omit?:string[]) {
+    const version = sourceVersion.current;
+    const plan = await act<Explanation>('explainPreview',{session,ids,excerpt,model:workModel,limit:5,additions,omit});
+    if (last.current !== session || sourceVersion.current !== version) return;
+    setReview({...plan,additions,excerpt}); openPanel('recent');
+    onNextFrame(() => document.querySelector('.analysis')?.scrollIntoView({block:'start'}));
+  }
+  function discuss(text:string) {
+    const next = fresh('chat');
+    const chosen = state?.providers.find(p => p.name === 'go')?.catalog.find(m => m.id === workModel);
+    if (chosen) save('chatModel.' + next.session,chosen.id);
+    switchTo(next);
+    include([{source:t('chosenData'),text,role:'user',temporarySession:session}]);
+    openPanel('context');
+  }
+  async function manual(mode: 'jev', text: string) {
     if (!text) return;
     try {
       await act('start',{ ...packet, input:text, kind:mode, provider:mode === 'jev' ? 'jev' : 'go', model:workModel,
@@ -345,11 +434,13 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
   function handleResize(event: React.PointerEvent) {
     event.currentTarget.setPointerCapture(event.pointerId);
     const start = event.clientX;
-    const changeWidth = (move: PointerEvent) => resize(Math.max(258, Math.min(440, right+start-move.clientX)));
+    const changeWidth = (move: PointerEvent) => resize(Math.max(258, Math.min(740, right+start-move.clientX)));
     const controller = new AbortController();
     window.addEventListener('pointermove',changeWidth,{ signal:controller.signal });
     event.currentTarget.addEventListener('lostpointercapture',() => controller.abort(),{ once:true });
   }
+  const timelineRows=React.useMemo(()=>entries.map(row => markers[row.id] ? {...row,mark:markers[row.id]}:row),[entries,markers]);
+  const {folded,hiddenRows}=React.useMemo(()=>foldRows(entries,Boolean(filterPrefs?.fold)),[entries,filterPrefs?.fold]);
   const duration = useLayoutAnimationMs();
   if (!state) return { loading: notice || t('waiting') };
   const sessions = [...state.sessions,...unsubmitted.filter(row => !state.sessions.some(s => s.session === row.session))].filter(row => row.kind === kind && row.title?.toLowerCase().includes(chatSearch.toLowerCase())).reverse();
@@ -362,8 +453,20 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
   const stepCount = new Map(requestRows.map((e,i) => [e.id,i+1]));
   const receipts = new Map(entries.filter(e => e.kind === 'receipt').map(e => [e.attempt,e.status]));
   const confirmed = Object.values(state.quota.windows ?? {}).some(row => row.usedPercent >= limit);
-  const groups = ['recent','context','knowledge','costs'] as const;
-  const panelIcons = { recent:'history', context:'stack', knowledge:'book-marked', costs:'bar-chart' } as const;
+  const checking = approval ?? state.reviews.find(row => row.session === session);
+  const comparison = checking?.comparison ?? compare?.comparison;
+  function inspectStep(item:Entry) {
+    const index=stepCount.get(item.id) ?? 0;
+    if (!item.body) return notify(t('noSnapshot'));
+    inspect({ body:item.body,attempt:item.attempt,comparison:item.comparison,instructions:item.instructions,
+      origins:item.origins,confirmed:item.confirmed,timestamp:item.time,provider:item.provider,previous:requestRows[index-2]?.body,status:receipts.get(item.attempt) });
+  }
+  function showChanges(item:Entry) {
+    compareStep(item); openPanel('context'); onNextFrame(() => document.querySelector('.comparison')?.scrollIntoView());
+  }
+  const groups = work ? ['recent','context','knowledge','projectMap','costs'] as const : ['recent','context','knowledge','costs'] as const;
+  const lastResult = entries.filter(row => row.mode==='work' && ['input','result'].includes(row.kind)).at(-1);
+  const panelIcons = { recent:'history', context:'stack', knowledge:'book-marked', projectMap:'list-check-2', costs:'bar-chart' } as const;
   const togglePanel = (key: Panel) => shown && key === side ? show(false) : openPanel(key);
   const records = ['notes','tasks','memory'] as const;
   const notePanel = side === 'notes' || side === 'tasks' || side === 'memory';
@@ -373,7 +476,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
   const changes = ['ready','downloading','error'].includes(state.update.status);
   const newChat = () => switchTo(fresh(kind, current.profile, current.target));
   const dialogs = <>
-    {settings && <Settings state={state} initial={profile} choose={changeProfile} act={act} refresh={refresh} notify={notify}
+    {settings && <Settings openRag={() => openPanel('knowledge')} state={state} initial={profile} choose={changeProfile} act={act} refresh={refresh} notify={notify}
       notice={notice} close={() => { finish(false); configure(null); }} section={settings} changeSection={configure} wizard={first}
       appearance={<><div className="row"><Button variant="chip" aria-pressed={!light} onClick={() => theme(false)}>{t('defaultDark')}</Button>
         <Button variant="chip" aria-pressed={light} onClick={() => theme(true)}>{t('light')}</Button></div>
@@ -427,7 +530,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
             {profile && (!profile.catalog ? <Button variant="ghost" onClick={async () => { await act('profile', { ...profile,token:undefined }); await refresh(); }}><Icon name="refresh"/>{t('check')}</Button> :
               <div className="px-1 pt-2">
                 <select className={dropdownTriggerVariants({className: 'w-full truncate'})} aria-label={t('client')} value={current.target} disabled={Boolean(bound)}
-                  onChange={event => choose({ ...current,target:event.target.value })}>
+                  onChange={event => changeRoute({ ...current,target:event.target.value })}>
                   <option value="">{t('select')}</option>
                   {targets.map(target => <option value={target} key={target}>{target}</option>)}
                   {dedicated && <option value="@dedicated">{t('dedicated')}</option>}
@@ -484,7 +587,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
     </PanelRail>
   );
   const rightPanel = shown && (
-    <DockedPanel zone="right" isOpen size={right} style={{width:'min('+right+'px, 30vw)'}}>
+    <DockedPanel zone="right" isOpen size={right} style={{width:'min('+right+'px, 52vw)'}}>
       <div role="separator" aria-label={t('resizeRight')} aria-orientation="vertical"
         className="absolute inset-s-0 top-0 h-full w-[4px] cursor-col-resize hover:bg-interactive-hover" onPointerDown={handleResize}/>
       <PanelCard zone="right" isOpen gutter="mb-2 ms-2 me-1.5">
@@ -502,28 +605,47 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
               {work && <><div className="row"><Icon name="server"/>{profile?.name || t('brand')}</div><p>{t(status)}</p>
                 <div className="row"><Icon name="computer"/>{current.target === '@dedicated' ? t('dedicated') : current.target || t('select')}</div>
                 <p>{t('tools')} · {authorized.length}</p></>}
-              <Timeline entries={entries} selected={checked} toggle={id => mark(checked.includes(id) ? checked.filter(item => item !== id) : [...checked,id])}
-                jump={id => {
-                  expand(n => Math.max(n,entries.length - entries.findIndex(item => item.id === id)));
-                  onNextFrame(() => document.getElementById(id)?.scrollIntoView({ block:'center' }));
-                }} explain={() => void manual('explain', entries.filter(e => checked.includes(e.id)).map(row => row.text).join('\n'))}/>
+              {state.explaining.includes(session) && <div className="row">{t('explain')}<Button variant="outline" onClick={() => void act('explainStop',session)}>{t('stop')}</Button></div>}
+              {review && <AnalysisPanel key={review.fingerprint} plan={review} state={state} act={act} refresh={refresh} entries={entries}
+                set={setReview} jump={jump} note={text => addNote(text,'notes')} discuss={discuss}/>}
+              {entries.some(row => row.mode === 'explain' && row.kind === 'message') && <details>
+                <summary>{t('analysisLink')}</summary>
+                {entries.filter(row => row.mode === 'explain' && row.kind === 'message').map(row => <section key={row.id}>
+                  <small>{when(row.time)} · {row.model}</small><pre>{row.text ?? t('missingBody')}</pre>
+                  {row.text && <button onClick={() => discuss(row.text ?? '')}>{t('discuss')}</button>}
+                </section>)}</details>}
+              <Timeline key={session} entries={timelineRows}
+                act={act} jev={Boolean(filterPrefs?.enabled && state.prompts.jevEnabled)}
+                annotate={async (id,value) => {
+                  if (!await act<boolean>('safeText',value.reason)) return notify(t('secret'));
+                  annotate(prev => ({...prev,[id]:value}));
+                }} selected={checked} mark={mark} jump={jump} explain={() => void explain(checked)}/>
             </>}
+            {side === 'projectMap' && work && <ProjectMap key={session} session={session} act={act} revision={lastResult?.id}/>}
+            {side === 'memory' && <Memory key={JSON.stringify([session,current.profile,current.target])} session={current} sessions={state.sessions} act={act} extra={extra} add={add}
+              revision={lastResult?.id} clear={id => {
+                const remaining = (list:Block[]) => list.filter(item => item.source!==t('projectCard') && !(item.memory && (!id || id===item.memory)));
+                for (const draft of drafts.current.values()) draft.extra=remaining(draft.extra);
+                include(remaining); inspect(undefined); setReview(undefined);
+              }}/>}
             {side === 'costs' && <Costs state={state} session={session} act={act} refresh={refresh}/>}
-            <div hidden={side !== 'knowledge'}><KnowledgePanel act={act} add={text => add({source:'Executor RAG', text, role:'user'})}
-              disconnect={() => {
-                const clear = (items: Block[]) => items.filter(item => item.source !== 'Executor RAG');
-                for (const value of drafts.current.values()) value.extra = clear(value.extra);
-                include(clear); notify(t('disconnected'));
-              }}/></div>
+            {side==='knowledge' && <KnowledgePanel key={session} act={act} add={add} job={job} settings={rag} save={saveRag}
+              automatic={autoEvidence} disconnect={() => clearRag(true)}/>}
             {side === 'context' && <>
+              {comparison && <Compare key={checking?.token ?? compare?.id} session={session} comparison={comparison} approval={checking}
+                act={act} jump={jump} close={() => { approve(undefined); compareStep(undefined); }}/>}
+              {work && filterPrefs && <FilterOptions settings={filterPrefs} enabled={state.prompts.jevEnabled}
+                save={settings => { void act('filterSave',{session,settings}).then(() => { if (last.current===session) setFilter(settings); }); }}/>}
+              {autoEvidence && <p>Executor RAG · {autoEvidence.profile} · {autoEvidence.trace} · {autoEvidence.ms} ms</p>}
               <h3>{t('context')}</h3>
               <Button variant="outline" size="sm" onClick={resetContext}>{t('onlyOne')}</Button>
               <label><input type="checkbox" checked={withHistory} onChange={e => selectHistory(e.target.checked, without, conversationPrompt)}/>{t('explicit')}</label>
               {!work && <label><input type="checkbox" checked={conversationPrompt} onChange={e => selectHistory(withHistory, without, e.target.checked)}/>{t('promptButton')}</label>}
               <p>{t('privacy')}</p>
-              {withHistory && eligible.map(row => <label key={row.id}><input type="checkbox" checked={!without.includes(row.id)}
+              {withHistory && eligible.length>historyCount && <button onClick={() => reveal(n=>n+100)}>{t('previous')}</button>}
+              {withHistory && eligible.slice(-historyCount).map(row => <label key={row.id}><input type="checkbox" checked={!without.includes(row.id)}
                 onChange={e => selectHistory(withHistory, e.target.checked ? without.filter(key => key !== row.id) : [...without,row.id], conversationPrompt)}/><span className="truncate">{row.text}</span></label>)}
-              <button disabled={active} onClick={() => void forget()}>{t('forget')}</button>
+              <button disabled={active || state.explaining.includes(session)} onClick={() => void forget()}>{t('forget')}</button>
               <h3>{t('past')}</h3>
               {recent && !work && <Button variant="ghost" size="sm" onClick={() => void loadSource(recent)}>{t('currentWork')}</Button>}
               <select aria-label={t('past')} value={past[0]?.session ?? ''} onChange={e => void loadSource(e.target.value)}>
@@ -535,17 +657,18 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
                   if (extra.some(block => block.source === value.source)) include(extra.filter(block => block.source !== value.source));
                   else add(value);
                 }}/>
-              <h3>{t('memory')}</h3>{notes.map(row => <button key={row.id} className="full" onClick={() => add({ text:row.text,role:'user',source:t(row.category) })}>
+              <Button variant="ghost" size="sm" onClick={() => openPanel('memory')}>{t('memory')} · {extra.filter(row => row.memory).length}</Button>
+              <h3>{t('notes')}</h3>{notes.filter(row => row.category!=='memory' || row.source===session).map(row => <button key={row.id} className="full" onClick={() => add({ text:row.text,role:'user',source:t(row.category) })}>
                 <Icon name="add"/><span className="truncate">{row.text}</span></button>)}
               <h3>{t('tools')}</h3>{authorized.map(item => <details key={item.name}><summary>{item.name}</summary><pre>{JSON.stringify(item.input,null,2)}</pre></details>)}
             </>}
-            {notePanel && <><h3>{t(side)}</h3><textarea value={note} rows={4} placeholder={t('noteText')} onChange={e => edit(e.target.value)}/>
+            {notePanel && <>{side!=='memory' && <><h3>{t(side)}</h3><textarea value={note} rows={4} placeholder={t('noteText')} onChange={e => edit(e.target.value)}/>
               <button className="surface" onClick={() => addNote(note,side)}>{t('add')}</button>
-              <input placeholder={t('search')} value={query} onChange={e => search(e.target.value)}/>
-              {notes.filter(row => row.category === side && row.text.toLowerCase().includes(query.toLowerCase())).map(row => <section key={row.id}>
+              <input placeholder={t('search')} value={query} onChange={e => search(e.target.value)}/></>}
+              {notes.filter(row => row.category === side && (side!=='memory' || row.source===session) && row.text.toLowerCase().includes(query.toLowerCase())).map(row => <section key={row.id}>
                 <textarea value={row.text} onChange={e => write(notes.map(item => item === row ? { ...item,text:e.target.value } : item))}/>
                 <small>{state.sessions.find(s => s.session === row.source)?.title}</small>
-                <div className="row"><button onClick={() => { type(row.text); editor.current?.focus(); }}>{t('use')}</button>
+                <div className="row"><button onClick={() => { editInput(row.text); editor.current?.focus(); }}>{t('use')}</button>
                 {side !== 'tasks' && <button onClick={() => write(notes.map(item => item === row ? { ...item, category:'tasks' } : item))}>{t('makeTask')}</button>}
                 <button aria-label={t('remove')} onClick={() => write(notes.filter(item => item !== row))}><Icon name="delete-bin"/></button></div></section>)}</>}
           </div>
@@ -563,19 +686,30 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
           <div className="chat-message-column">
               {entries.length > windowSize && <button onClick={() => expand(n => n+100)}>{t('previous')}</button>}
               {entries.slice(-windowSize).map(item => {
+                if (item.mode === 'explain') return null;
                 const index = stepCount.get(item.id);
-                if (item.kind === 'request' && index) return <button id={item.id} className="attempt" key={item.id}
-                  onClick={() => item.body ? inspect({ body:item.body,attempt:item.attempt,origins:item.origins,confirmed:item.confirmed,timestamp:item.time,provider:item.provider,previous:requestRows[index-2]?.body,status:receipts.get(item.attempt) }) : notify(t('noSnapshot'))}>
-                  <Icon name="search-eye"/>{item.body ? t('header',{ n:index,count:item.body.tools?.length ?? 0,tokens:tokens(item.body) }) : t('noSnapshot')} · {item.model}</button>;
+                if (item.kind === 'request' && index) return <div key={item.id}><button id={item.id} className="attempt"
+                  onClick={() => inspectStep(item)}>
+                  <Icon name="search-eye"/>{item.body ? t('header',{ n:index,count:item.body.tools?.length ?? 0,tokens:tokens(item.body) }) : t('noSnapshot')} · {item.model}</button>
+                  {item.comparison && <ComparisonLine comparison={item.comparison} open={() => showChanges(item)}/>}</div>;
+                if (hiddenRows.has(item.id)) return null;
                 if (item.kind === 'input' || item.kind === 'message') return <article key={item.id} id={item.id} className={item.kind}>
-                  <div className="row"><b>{item.mode === 'explain' ? t('explain') : item.kind === 'input' ? t('input') : item.model}</b>{time(item)}</div>
-                  <div dir="auto">{item.text ?? t('missingBody')}</div></article>;
+                  <div className="row"><b>{item.kind === 'input' ? t('input') : item.model}</b>{time(item)}{markers[item.id] && <small className={markers[item.id].type}>● {label(markers[item.id].type)} · {markers[item.id].priority}</small>}</div>
+                  <div dir="auto">{item.text ?? t('missingBody')}</div>
+                  {item.mode==='work' && item.kind==='message' && <Why answer={item} entries={entries} jump={jump} inspect={inspectStep}
+                    compare={showChanges} discuss={discuss} note={text => addNote(text,'notes')} cost={state.costs.find(row => row.attempt===item.attempt)}
+                    replay={(ids,additions,omit) => void explain(ids,undefined,additions,omit)}/>}
+                  {folded.has(item.id) && <details><summary>{t('folded')} · {folded.get(item.id)?.length}</summary>
+                    {folded.get(item.id)?.map(id => <p key={id} id={id}>{when(entries.find(e => e.id===id)?.time)} · {id} · {item.text}</p>)}</details>}
+                </article>;
                 if (item.kind === 'result' || item.kind === 'tool' && !entries.some(row => row.run === item.run && row.call === item.call && row.kind === 'result'))
-                  return <details key={item.id} id={item.id}><summary>{item.name} · {label(item.status)} · {item.ms != null ? t('ms',{n:item.ms}) : when(item.time)}</summary>
-                    <p>{t('from')} · {profile?.name} · {current.target} · {item.call}</p><pre>{item.text || t('missingBody')}</pre></details>;
+                  return <ToolEvidence key={item.id} entries={entries} result={item}/>;
+                if (item.kind==='end' && item.status==='ok') return <div key={item.id} id={item.id}/>;
                 if (item.kind === 'step' && item.mode === 'jev' || item.kind === 'end' && item.status !== 'ok') return <p key={item.id} id={item.id} className="warning">{item.model} · {label(item.status)}</p>;
                 return null;
               })}
+              {stage && <p role="status">JEV · {label(stage)}</p>}
+              {checking && <Button variant="outline" onClick={() => openPanel('context')}>{t('pendingReview')}</Button>}
               {Object.entries(partial).map(([id,text]) => text && <article key={id}>{text}</article>)}
             </div>
         </div>
@@ -586,7 +720,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
             <ComposerColumn>
               {selection && <div className="flex flex-wrap gap-1">
                 <Button variant="ghost" size="sm" onClick={() => addNote(selection,'notes')}>{t('idea')}</Button>
-                <Button variant="ghost" size="sm" onClick={() => void manual('explain', selection)}>{t('manual')}</Button>
+                <Button variant="ghost" size="sm" onClick={() => void explain([],selection)}>{t('manual')}</Button>
                 <Button variant="ghost" size="sm" onClick={() => add({ text:selection, source:t('selection'),role:'user',temporarySession:session })}>{t('range')}</Button>
               </div>}
               <div className="flex items-center justify-between gap-1 mb-1">
@@ -604,7 +738,10 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
                   e.stopPropagation();
                   void accept(Array.from(e.dataTransfer.files));
                 }}>
-                {extra.length > 0 && <div className="flex flex-wrap gap-1 mx-3 mt-2">{extra.map((item,i) => <Button variant="chip" size="xs" key={i} onClick={() => include(extra.filter(b => b !== item))}>
+                {extra.length > 0 && <div className="flex flex-wrap gap-1 mx-3 mt-2">{extra.map((item,i) => <Button variant="chip" size="xs" key={i} onClick={() => {
+                  if (item.rag && rag.mode==='auto') saveRag({...rag,mode:'manual'});
+                  include(extra.filter(b => b !== item));
+                }}>
                   {item.source}<Icon name="close"/></Button>)}</div>}
                 {files.length > 0 && <div className="attachments">{files.map((file,i) => <div key={i}>
                   {file.type.startsWith('image/') ? <img alt={file.name} src={file.data}/> : file.type.startsWith('video/') ?
@@ -615,7 +752,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
                   aria-label={t('message')} data-testid="chat-input" dataChatInput="true"
                   className="min-h-[52px] ps-3 pe-0 relative z-10 pt-4 pb-2 typography-markdown md:typography-ui-label"
                   placeholder={t(work ? 'taskPlaceholder' : 'chatPlaceholder')} editable scriptAwareWords maxLines={10} returnKeySends
-                  onChange={change => type(change.value)}
+                  onChange={change => editInput(change.value)}
                   onPaste={e => {
                     if (!e.clipboardData?.files.length) return;
                     e.preventDefault();
@@ -630,7 +767,7 @@ export function useMcpWorkspace(bridge: Bridge): React.ComponentProps<typeof Mai
                 <div data-chat-input-footer="true" className="flex flex-wrap gap-x-1 gap-y-1 px-2 pb-2 items-center typography-meta">
                   <input type="file" hidden ref={picker} multiple onChange={e => { void accept(Array.from(e.target.files ?? [])); e.target.value = ''; }}/>
                   <Button size="icon" variant="ghost" aria-label={t('attach')} onClick={() => picker.current?.click()}><Icon name="attachment-2"/></Button>
-                  {state.providers.find(p => p.name === 'jev')?.connected && bound && <Button size="xs" variant="ghost" disabled={!input} onClick={() => void manual('jev', input)}>JEV</Button>}
+                  {state.prompts.jevEnabled && state.providers.find(p => p.name === 'jev')?.connected && bound && <Button size="xs" variant="ghost" disabled={!input} onClick={() => void manual('jev', input)}>JEV</Button>}
                   <div className="flex-1"/>
                   {!work && <select className="max-w-[28%] truncate" aria-label={t('provider')} value={provider} onChange={e => { const picked = connected.find(p => p.name === e.target.value); if (!picked) return; change(picked.name); pickChat(''); resetContext(); notify(t('chatChange')); }}>
                     {!connected.some(p => p.name === provider) && <option value={provider}>{label(provider)}</option>}

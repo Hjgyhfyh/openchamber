@@ -109,3 +109,40 @@ Final installer verification passed for OpenChamber-Roblox-2.10.1-x64.exe (13322
 ## Next acceptance step
 
 Use the trusted Windows runner exercise from the release guide, then a test client whose actual identity and project can be checked independently. In the first dialog enter the authorized Go API key and the existing MCP endpoint. Check the connection, inspect and approve one actual read tool, choose its client and a listed DeepSeek model. Open the first-message preview. Ask for the current project name and client, compare the emitted tool result with the actual client, then compare both provider attempts and the final answer. Record only sanitized identifiers and status. An HTTP success alone does not close this item.
+
+## Stage 2
+
+The P1 notes describe the earlier build. This section and [review](REVIEW.md) describe 2.10.2. JEV now has per-session opt-in and a global stop. The project memory and reference index have separate controls. External acceptance still requires the owner’s game, accounts and a Windows runner.
+
+- Electron Roblox uses the existing MainLayout, panels, composer, settings, protected main process and one session journal. The regular desktop has no personal entry.
+- Web has no personal IPC, data or provider route.
+- VS Code has no personal IPC, data or provider route.
+- Hosted mobile has no personal IPC, data or provider route.
+- Capacitor has no personal IPC, data or provider route.
+
+The extension registry is empty. SDK selection has text and a message ID. Session exports have optional, possibly truncated messages with createdAt. Neither has a timed MCP call chain. Host generation accepts prompt, system and maxOutputTokens, with no model selector. The existing private adapter can select a listed DeepSeek and observe each attempt. No guest gets shell, credentials or tools.
+
+### Executor RAG inventory before integration
+
+| Found in 0.1.0 | Existing connection | Baseline check | Gap |
+| --- | --- | --- | --- |
+| Python service and SQLite | Health, version, WAL backup | No active owner DB | Source totals, atomic rollback |
+| Parsers and incremental update | Trusted Python environment | Luau site 25, RFCs 91 via official repositories | Other live sources unavailable |
+| Retrieval profiles and context plugin | fast via HTTP or CLI | Local FTS index of 1,318 chunks | No local weights or active model servers |
+| Dashboard and traces | Search results | Service API inspected | Expose trace and gate |
+| Cards, claims and enrichment | Existing DB copy | No supplied enhanced cards | Preserve evidence, explicit queue only |
+| SDK and session analysis | In-process adapter | 13 tests and Electron passed before edits | Ranges, protected context, project identity |
+
+### P2 checklist
+
+- [x] P2.1 Timeline and independent explanation · The built renderer uses the original panel. The adapter test selected a partial call across 10,000 events. The receiver got the selected marker only. Next check the context filter before provider dispatch.
+- [x] P2.2 Context review and JEV · 15 focused tests pass. Local duplicate count 2. A deliberately wrong JEV batch had two false noise labels, zero protected omissions, zero missed optional items. The review restored one. View mode matched the receiver byte for byte after JSON parsing. Next verify project memory after restart.
+- [x] P2.3 Project memory · SQLite round-trip kept decisions and failed attempts. Identity verification, version change, conflict, private mode, stale drafts and removal passed. Next connect reference profiles.
+- [x] P2.4 Executor RAG · A real 0.1.0 copy passed restore, trace, CPU fallback, incremental update and failed source isolation. The first Luau-only index scored 0% Recall@5 on the native benchmark and 25% on a separate document test. The expanded copy has 822 documents, 6,060 entities and 7,761 chunks. Recall@5 reached 4.63% on the 108 positives from 120 native questions and 10% on the 20 positives from 24 document questions. A separate 731-document portable snapshot passed the import and evidence test. The native card queue made three calls per candidate against a local test endpoint. See REVIEW.md for missing private data, weights and service limitations. Next verify the answer menu.
+- [x] P2.5 Object coverage · The same restart test exercised repeated child IDs, a removed object, unknown telemetry and a project switch. A real game has not been connected. Next check response links.
+- [x] P2.6 Response diagnostics · The answer menu linked the original request, tool results and decisions. A replay included explicitly selected reference material. The next explanation included only one result. The bridge call count stayed at three. Next verify the packaged client.
+- [x] P2.7 Integrated check and Windows package · 19 desktop tests passed, including three data-dependent checks. The updater suite passed 47 with one skip. Electron passed with and without the private service. P2 reopened a real P1 test profile without replay. The changed-file gate passed. The unsigned NSIS payload and manifest matched. See [REVIEW.md](REVIEW.md) for reproduction and the remaining Windows, owner-service and private-index acceptance steps.
+
+### Stage 2 artifact
+
+OpenChamber-Roblox-2.10.2-x64.exe contains 116,930,180 bytes. SHA-256 is cbce675cdc3e925e6971eb9ea7f92ad2bc3b784dba9ea0e78f707505607c2017. The optional public database is separate. Its uncompressed SHA-256 is fa319e023e038c5e852080c4f127fe7f5d9be4bd573294e631e56175f1c353bc. The app code, reference archive and test evidence contain no private Executor RAG source. No release was published.

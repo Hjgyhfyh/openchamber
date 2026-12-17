@@ -5,8 +5,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import { remoteProfiles } from '../../web/server/personal/bridge.mjs';
 import { mkdirSync } from 'node:fs';
+import { isString } from '../../web/server/lib/shared/object-guards.ts';
 import { Profile } from '../../web/server/personal/storage.mjs';
 import { importArchive } from '../../web/server/personal/archive.mjs';
+import { Weights } from '../../web/server/personal/weights.mjs';
 import { Knowledge } from '../../web/server/personal/knowledge.mjs';
 import { Runtime } from '../../web/server/personal/runtime.mjs';
 import { errorCode, fail } from '../../web/server/personal/boundary.mjs';
@@ -43,7 +45,12 @@ function start() {
     }
   };
   const runtime = new Runtime(profile, emit);
-  const knowledge = new Knowledge(root, profile);
+  const knowledge = new Knowledge(root, profile, emit);
+  const weights = new Weights(knowledge);
+  app.on('will-quit',() => weights.stop());
+  const approve = async (message,detail) => (await dialog.showMessageBox(win,{
+    type:'question',buttons:['Отмена','Продолжить'],defaultId:0,cancelId:0,message,detail,
+  })).response===1;
   const updates = new Updates({ feed: PERSONAL_AB || undefined, root: join(root,'updates'), version: app.getVersion(),
     key: process.platform === 'win32' && process.arch === 'x64' ? PERSONAL_PUBLIC_KEY : '',
     emit: state => emit({ kind: 'update', state }) });
@@ -99,7 +106,7 @@ function start() {
         return importArchive(profile, root, source);
       }
       case 'detect': return knowledge.detect();
-      case 'disconnectRag': return knowledge.disconnect();
+      case 'disconnectRag': weights.stop(); return knowledge.disconnect();
       case 'folder': {
         const path = await choose(true);
         const { response } = await dialog.showMessageBox(win, { type: 'warning', buttons: ['Отмена','Доверяю установке'],
@@ -110,8 +117,41 @@ function start() {
       case 'database': return knowledge.detect(undefined, await choose(false));
       case 'restore': return knowledge.prepare(true);
       case 'index': return knowledge.prepare(false, await choose(true));
+      case 'ragRecover': return knowledge.prepare(false,{cached:true});
       case 'build': return knowledge.prepare(false);
-      case 'search': return knowledge.search(data);
+      case 'search': return isString(data) ? knowledge.search(data) : knowledge.search(data.query,data.profile,data.automatic===true);
+      case 'ragWeight': {
+        const {role,action,repo}=data;
+        const connection=knowledge.connection;
+        if (!connection?.data) fail('database');
+        let path;
+        if (action==='choose') {
+          const result=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'GGUF',extensions:['gguf']}]});
+          if (result.canceled) fail('cancel');
+          path=result.filePaths[0];
+        } else if (action==='download') path=await weights.download(role,repo,info =>
+          approve('Загрузить модель с Hugging Face?',info.file+' · '+info.size+' B · '+info.license+'\n'+info.url+'\nSHA-256 '+info.hash));
+        else if (action!=='start') fail('denied');
+        if (knowledge.connection!==connection) fail('stale');
+        return weights.start(role,path,(binary,file) => approve('Запустить локальную модель?',binary+'\n'+file));
+      }
+      case 'ragPrompts': return knowledge.prompts();
+      case 'ragInfo': return knowledge.details();
+      case 'ragUpdate': return knowledge.update(data);
+      case 'ragPause': return knowledge.pause();
+      case 'ragResume': return knowledge.resume();
+      case 'ragStop': return knowledge.cancel();
+      case 'ragRollback': return knowledge.rollback();
+      case 'ragDashboard': {
+        const url=knowledge.connection?.url;
+        if (!url || !/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) fail('denied');
+        return shell.openExternal(url+'/dashboard');
+      }
+      case 'ragExport': {
+        const result=await dialog.showSaveDialog(win,{defaultPath:'executor-rag-copy.db',filters:[{name:'SQLite',extensions:['db']}]});
+        if (result.canceled) fail('cancel');
+        return knowledge.exportTo(result.filePath);
+      }
       case 'source': return shell.openExternal('https://github.com/' + repo);
       case 'check': return updates.check();
       case 'cancel': return updates.cancel();

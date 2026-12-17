@@ -59,10 +59,14 @@ export class Profile {
     const item = { ...value, id: crypto.randomUUID(), time: value.time ?? Date.now() };
     const { body, ...meta } = item;
     delete meta.origins;
-    const temporary = meta.kind === 'result' || meta.mode === 'explain' && meta.kind === 'input';
+    delete meta.args;
+    delete meta.description;
+    delete meta.comparison;
+    delete meta.references;
+    const temporary = meta.kind === 'result' || meta.mode === 'explain' && ['input','message'].includes(meta.kind);
     if (temporary) delete meta.text;
     const seq = this.db.prepare('INSERT INTO events(id,session,data) VALUES (?,?,?)').run(item.id, item.session, JSON.stringify(meta)).lastInsertRowid;
-    if (body || temporary) this.memory.set(item.id, item);
+    if (body || temporary || item.kind === 'tool') this.memory.set(item.id, item);
     return { ...item, seq };
   }
 

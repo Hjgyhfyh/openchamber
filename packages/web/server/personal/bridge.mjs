@@ -83,7 +83,7 @@ export async function connect(profile, token, changed) {
     return {
       catalog,
       close() { live = false; return client.close(); },
-      async call(item, target, input, signal) {
+      async call(item, target, input, signal, observe) {
         checkPolicy();
         if (!live) fail('lost');
         const latest = await list().catch(() => { invalidate(); fail('lost'); });
@@ -99,13 +99,14 @@ export async function connect(profile, token, changed) {
         } else if (target !== '@dedicated') fail('lost');
         const result = await client.callTool({ name: item.name, arguments: args }, { signal, timeout: 30000 });
         if (!live) fail('lost');
-        if (result.isError) fail('tool');
         const text = result.structuredContent ? JSON.stringify(redact(result.structuredContent, [])) :
           result.content.filter(part => part.type === 'text').map(part => {
             try { return JSON.stringify(redact(JSON.parse(part.text), [])); }
             catch { return redact(part.text, []); }
           }).join('\n');
+        if (result.isError) throw Object.assign(new Error('tool'), { personalCode:'tool',detail:text });
         if (!text.trim()) fail('empty');
+        if (result.structuredContent) observe?.(result.structuredContent);
         return text;
       },
     };

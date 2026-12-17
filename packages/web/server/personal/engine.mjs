@@ -53,19 +53,23 @@ export async function generate(plan, { preview, signal, send = fetch, event, cle
   const activeCalls = new Set();
   const origins = [
     ...(request.system ? [{ source: 'instructions' }] : []),
-    ...(plan.blocks ?? []).map((row, block) => ({ source:row.source, block })),
+    ...(plan.blocks ?? []).map((row, block) => ({ source:row.source, block, event:row.event })),
     { source:'input', files:(plan.attachments ?? []).map(row => row.name) },
   ];
   let captured, failure, attempt, firstToken, sentAt, answered = false;
   const client = AI.make({ fetch: async (input, init) => {
     if (!preview) checkPolicy();
-    const req = new Request(input, init);
+    let req = new Request(input, init);
     const body = JSON.parse(await req.clone().text());
+    if (plan.maxOutput) {
+      body.max_tokens = plan.maxOutput;
+      req = new Request(req,{body:JSON.stringify(body)});
+    }
     for (const msg of body.messages) {
       delete msg.reasoning_content;
       delete msg.reasoning;
     }
-    const snapshot = clean(body);
+    let snapshot = clean(body);
     if (!preview && JSON.stringify(snapshot) !== JSON.stringify(body)) fail('secret');
     if (!captured) {
       captured = { body: snapshot, origins: clean(origins), fingerprint: digest([fingerprint, snapshot]) };
@@ -77,11 +81,28 @@ export async function generate(plan, { preview, signal, send = fetch, event, cle
     }
     signal.throwIfAborted();
     if (req.url !== routes[provider] + '/chat/completions') fail('url');
-    const confirmed = !attempt && Boolean(plan.confirm);
+    let audit;
+    if (plan.filter) {
+      try { audit = await plan.filter(snapshot,clean(origins),signal); }
+      catch (error) { failure = errorCode(error); throw error; }
+      signal.throwIfAborted();
+      if (audit.comparison) {
+        const outgoing = { ...body, messages:audit.messages };
+        req = new Request(req,{body:JSON.stringify(outgoing)});
+        snapshot = clean(JSON.parse(await req.clone().text()));
+        audit.comparison.matches = digest(snapshot) === digest(outgoing);
+        if (!audit.comparison.matches) fail('stale');
+      }
+    }
+    try { plan.validate?.(); checkPolicy(); }
+    catch (error) { failure=errorCode(error); throw error; }
+    const confirmed = !attempt && Boolean(plan.confirm) && digest(captured.body) === digest(snapshot);
+    plan.dispatched = true;
     attempt = crypto.randomUUID();
     firstToken = undefined;
     sentAt = Date.now();
-    event({ kind: 'request', attempt, body: snapshot, origins: clean(origins), confirmed, status: 'pending' });
+    event({ kind: 'request', attempt, body: snapshot, origins: audit?.origins ?? clean(origins), comparison:audit?.comparison,
+      instructions:request.system ? digest(request.system).slice(0,12) : undefined, confirmed, status:'pending' });
     const res = await send(req, { redirect: 'error', signal: AbortSignal.any([req.signal, signal]) });
     event({ kind: 'receipt', attempt, status: res.ok ? 'sent' : 'failed', http: res.status });
     if (!res.ok) {
@@ -98,16 +119,18 @@ export async function generate(plan, { preview, signal, send = fetch, event, cle
       seen.add(id);
       signal.throwIfAborted();
       const started = Date.now();
-      event({ kind: 'tool', name: item.name, attempt, call: id, status: 'pending' });
-      const call = bridge.call(item, target, args, signal);
+      event({ kind:'tool', name:item.name, description:item.description, attempt, call:id, status:'pending',
+        args:clean(item.field ? { ...args, [item.field]:target } : args) });
+      let evidence;
+      const call = bridge.call(item, target, args, signal, value => { evidence = plan.observe?.(value); });
       activeCalls.add(call);
       try {
         const answer = clean(await call);
-        event({ kind: 'result', attempt, call: id, name: item.name, status: 'ok', ms: Date.now() - started, text: answer });
+        event({ kind: 'result', ...evidence, attempt, call: id, name: item.name, status: 'ok', ms: Date.now() - started, text: answer });
         return answer;
       } catch (error) {
         failure = signal.aborted ? 'cancel' : errorCode(error);
-        event({ kind: 'result', attempt, call: id, name: item.name, status: failure, ms: Date.now() - started });
+        event({ kind: 'result', attempt, call: id, name: item.name, status: failure, text: error.detail && clean(error.detail), ms: Date.now() - started });
         fail(failure);
       } finally { activeCalls.delete(call); }
     },

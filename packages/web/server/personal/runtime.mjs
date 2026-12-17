@@ -1,3 +1,6 @@
+import { Projects } from './project.mjs';
+import { ContextFilter, sorting } from './filter.mjs';
+import { Explanations, guide, mergeGuide } from './explanation.mjs';
 import { z } from 'zod';
 import { bindTools, connect } from './bridge.mjs';
 import { checkPolicy, digest, endpoint, errorCode, fail, redact } from './boundary.mjs';
@@ -11,7 +14,7 @@ const credentials = z.object({ provider: providerName, key: z.string().max(8192)
 const profileForm = z.object({
   name: short.min(1), url: short, id: id.optional(), sse: z.boolean(), token: z.string().max(8192).optional(),
 });
-const block = z.object({ role: z.enum(['user','assistant']), text: z.string(), source: short });
+const block = z.object({ cardRevision:short.optional(), memory:id.optional(), memoryRoute:z.object({session:id,profile:id,target:short}).optional(), event:id.optional(), role: z.enum(['user','assistant']), text: z.string(), source: short });
 const packet = z.object({
   session: id, kind: z.enum(['work','chat','explain','jev']), profile: id.optional(), target: short,
   provider: providerName, model: short, input: z.string().min(1).max(500000),
@@ -20,23 +23,27 @@ const packet = z.object({
 });
 const prompts = z.object({
   main: z.string(), enabled: z.boolean(), commentary: z.string(), comment: z.boolean(),
-  chat: z.string(), tone: z.string(), humor: z.string(), explain: z.string(), review: z.boolean(),
+  chat: z.string(), tone: z.string(), humor: z.string(), explain: z.string(), review: z.boolean(), analysisEnabled:z.boolean().default(true), jevEnabled:z.boolean().default(true),
 });
-const defaults = { enabled: true, main: '', comment: false, commentary: 'Кратко сообщай о начале долгой задачи, существенных результатах, затруднениях и следующем шаге.',
+const defaults = { analysisEnabled:true, jevEnabled:true, enabled: true, main: '', comment: false, commentary: 'Кратко сообщай о начале долгой задачи, существенных результатах, затруднениях и следующем шаге.',
   chat: '', tone: '', humor: '', explain: 'Объясни только выделенный фрагмент на русском языке.', review: false };
 const cleanSession = (session, kind, profile, target) => ({ session, kind, profile, target });
 
 export class Runtime {
   runs = new Runs();
+  filter = new ContextFilter(this);
+  explanations = new Explanations(this);
+  settings() { return { ...defaults, ...this.store.get('prompts',{}) }; }
   bridges = new Map();
   checking = new Set();
   classifications = new Map();
   constructor(profile, emit) {
     this.store = profile;
+    this.projects = new Projects(profile);
     this.emit = emit;
     this.quota = new Quota(profile);
   }
-  get busy() { return this.runs.active.size > 0 || this.classifications.size > 0; }
+  get busy() { return this.filter.controllers.size > 0 || this.explanations.active.size > 0 || this.runs.active.size > 0 || this.classifications.size > 0; }
 
   state() {
     const store = this.store;
@@ -48,7 +55,7 @@ export class Runtime {
       catalog: store.get('models:' + store.account(name), []), status: store.get('status:' + name, ''),
     }));
     return {
-      profiles, providers, prompts: store.get('prompts', defaults), classifyText,
+      profiles, providers, sorting, reviews:[...this.filter.pending.values()].map(item => item.packet), prompts:this.settings(), classifyText, guide, mergeGuide, explaining:[...this.explanations.active.keys()],
       secure: Boolean(store.vault), vaultError: Boolean(store.vaultError), quota: this.quota.state(), costs: store.costs(),
       active: [...this.runs.active.values()].map(item => item.session).concat([...this.classifications.keys()]),
       worker: this.runs.active.get('work')?.session, sessions: store.get('sessions', []),
@@ -100,6 +107,7 @@ export class Runtime {
       const current = this.bridges.get(profileId);
       const bridge = await connect(next, secret, () => {
         if (this.bridges.get(next.id) !== bridge) return;
+        this.projects.disconnected(next.id);
         this.bridges.delete(next.id);
         void bridge.close().catch(() => {});
         this.emit({ kind: 'refresh' });
@@ -115,6 +123,7 @@ export class Runtime {
         this.bridges.delete(profileId);
         this.store.secret(profileId, '');
       }
+      this.projects.disconnected(profileId);
       this.bridges.set(next.id, bridge);
       await current?.close().catch(() => {});
       return next.id;
@@ -127,6 +136,7 @@ export class Runtime {
     const profiles = this.store.get('profiles', []);
     if (!approved) {
       await this.bridges.get(profile)?.close();
+      this.projects.disconnected(profile);
       this.bridges.delete(profile);
       this.store.secret(profile, '');
       this.store.set('profiles', profiles.filter(p => p.id !== profile));
@@ -139,7 +149,8 @@ export class Runtime {
     const data = packet.parse(input);
     const { session, kind, profile, target, attachments, model, provider } = data;
     const work = kind === 'work';
-    const settings = this.store.get('prompts', defaults);
+    const settings = this.settings();
+    if (kind === 'explain' && !settings.analysisEnabled) fail('featureOff');
     const binding = this.store.get('binding:' + session);
     const chosen = cleanSession(session, kind, work ? profile : undefined, work ? target : '');
     if (kind === 'jev' || provider === 'jev') fail('denied');
@@ -156,12 +167,25 @@ export class Runtime {
     if (!preview && work && (!bridge || !tools.length)) fail('target');
     if (kind === 'explain' && (data.blocks.length || attachments.length)) fail('denied');
     const system = (work ? [settings.enabled && settings.main, settings.comment && settings.commentary]
-      : kind === 'explain' ? [settings.explain] : [data.conversationPrompt && settings.chat, settings.tone, settings.humor])
+      : kind === 'explain' ? [settings.explain] : data.conversationPrompt ? [settings.chat, settings.tone, settings.humor] : [])
       .filter(Boolean).join('\n\n');
+    const validate = () => {
+      for (const item of data.blocks) if (item.memory || item.cardRevision) {
+        const route = work ? {session,profile,target} : item.memoryRoute;
+        if (item.cardRevision) {
+          const view = this.projects.view(route);
+          if (!view.verified || view.cardRevision!==item.cardRevision || item.role!=='user') fail('stale');
+          continue;
+        }
+        const [expected] = this.projects.context(route,[item.memory]);
+        if (item.text!==expected.text || item.role!=='user') fail('stale');
+      }
+    };
+    validate();
     const request = assemble({ ...data, system });
     if (JSON.stringify(this.store.clean(request)) !== JSON.stringify(request)) fail('secret');
     const fingerprint = { chosen, provider, model, account, approved, revision: settings, inputs: data.blocks, tools };
-    return { ...data, tools, request, fingerprint, chosen, bridge, pricing: found?.pricing, key: this.store.secrets.get(provider), account };
+    return { ...data, validate, tools, request, fingerprint, chosen, bridge, pricing: found?.pricing, key: this.store.secrets.get(provider), account };
   }
 
   async preview(data) {
@@ -177,6 +201,7 @@ export class Runtime {
     const store = this.store;
     const jev = kind === 'jev';
     const plan = jev ? { ...data, provider: 'jev', model: 'jev-latest', account: store.account('jev') } : this.plan(data, false);
+    if (jev && !this.settings().jevEnabled) fail('featureOff');
     if (jev && !plan.account) fail('denied');
     if (this.checking.has(plan.profile) || this.checking.has(plan.provider) || this.classifications.has(session) ||
         this.runs.active.has(kind === 'work' ? 'work' : session) ||
@@ -187,6 +212,15 @@ export class Runtime {
     if (first && !['work','chat'].includes(kind)) fail('lost');
     if (first && store.get('prompts', defaults).review && !data.confirm) fail('review');
     const run = crypto.randomUUID();
+    if (kind === 'work') {
+      plan.run = run;
+      plan.observe = structured => {
+        const observation = this.projects.observe(plan,structured);
+        if (observation) plan.revision = observation.revision;
+        return observation;
+      };
+      plan.filter = (body,origins,signal) => this.filter.prepare(plan,body,origins,signal);
+    }
     const meta = { run, session, account: plan.account, provider: plan.provider, model: plan.model, mode: kind };
     const persist = item => this.emit(store.append({ ...meta, ...item }));
     let buffer = '', attempt, started = false;
@@ -212,7 +246,7 @@ export class Runtime {
       if (item.kind === 'step') {
         const { usage, ms, firstToken, actual } = item;
         if (buffer) {
-          persist({ kind: 'message', attempt, status: item.status, text: store.clean(buffer) });
+          persist({ kind: 'message', attempt, revision:plan.revision, status: item.status, text: store.clean(buffer) });
           buffer = '';
         }
         const estimate = !plan.attachments.length ? estimateCost(plan.provider, plan.pricing, usage) : undefined;
@@ -245,6 +279,23 @@ export class Runtime {
       case 'profile': return this.profile(data);
       case 'provider': return this.provider(data);
       case 'configure': return this.configure(data);
+      case 'memoryView': return this.projects.view(data);
+      case 'memoryScope': return this.projects.configure(data);
+      case 'memorySave': return this.projects.save(data);
+      case 'memoryRemove': this.filter.cache.clear(); return this.projects.remove(data);
+      case 'memoryContext': return this.projects.context(data,z.array(id).parse(data.ids));
+      case 'map': return this.projects.map(id.parse(data));
+      case 'assess': return this.filter.assess(data);
+      case 'filterPrefs': return this.filter.prefs(id.parse(data));
+      case 'filterSave': return this.filter.configure(data);
+      case 'reviewDecision': return this.filter.decide(data);
+      case 'keepNext': {
+        const { session,ids } = z.object({session:id,ids:z.array(id)}).parse(data);
+        return this.filter.pin(session,ids);
+      }
+      case 'explainPreview': return this.explanations.prepare(data);
+      case 'explainSend': return this.explanations.send(data);
+      case 'explainStop': this.explanations.active.get(id.parse(data))?.abort(); return;
       case 'preview': return this.preview(data);
       case 'start': return this.start(data);
       case 'stop': this.runs.stop(id.parse(data)); this.classifications.get(data)?.abort(); return;
@@ -253,11 +304,17 @@ export class Runtime {
         return this.store.clean(value) === value;
       }
       case 'history': return this.store.list(id.parse(data));
-      case 'forget': return this.store.forget(id.parse(data));
+      case 'forget':
+        if (this.explanations.active.has(data) || this.runs.active.get('work')?.session === data) fail('busy');
+        this.filter.reset(id.parse(data));
+        return this.store.forget(data);
       case 'prompts': {
         const value = prompts.parse(data);
         if (digest(this.store.clean(value)) !== digest(value)) fail('secret');
-        return this.store.set('prompts', value);
+        this.store.set('prompts',value);
+        this.filter.reset();
+        if (!value.jevEnabled) for (const task of this.classifications.values()) task.abort();
+        return;
       }
       case 'quota': return this.quota.refresh();
       default: fail('denied');

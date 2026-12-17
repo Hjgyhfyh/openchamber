@@ -1,8 +1,8 @@
 import React from 'react';
+import { Icon } from '@/components/icon/Icon';
 import { UsageProgressBar } from '@/components/sections/usage/UsageProgressBar';
 import { Button } from '@/components/ui/button';
 import { json, when } from './format';
-import { Icon } from '../components/icon/Icon';
 import { label, t } from '../lib/i18n/personal-ru';
 import { Modal } from './Settings';
 import type { Attachment, Action, Body, Entry, ExcludeSource, Snapshot, State } from './types';
@@ -56,7 +56,8 @@ export function Inspector({ snapshot, close, send, source, excluded, exclude, bu
   return <Modal title={t(send ? 'preview' : 'sentBody')} close={close}>
     <div className="inset">
       <b>{label(snapshot.provider)} · {snapshot.body.model} · {size(content)}</b> {snapshot.timestamp && when(snapshot.timestamp)}
-      {snapshot.attempt && <small>{snapshot.attempt}</small>}
+      {snapshot.attempt && <small>{snapshot.attempt} · {snapshot.instructions}</small>}
+      {snapshot.comparison && <p>JEV · {t('reviewApplied')} · {snapshot.comparison.rows.filter(row => row.removed).length}</p>}
       {snapshot.confirmed && <p>{t('matched')}</p>}
       <p>{send ? t('estimated') : label(snapshot.status ?? 'pending')} · {t('boundary')}</p>
       {send && snapshot.body.tools?.length ? <small>{t('modelBoundary')}</small> : null}
@@ -95,49 +96,6 @@ export function Inspector({ snapshot, close, send, source, excluded, exclude, bu
     <footer><Button variant="ghost" size="sm" onClick={() => void navigator.clipboard.writeText(tab === 'inspection' ? diagnostics : content)}>{t('copy')}</Button>
       <Button variant="ghost" size="sm" onClick={close}>{t('back')}</Button>{send && <Button disabled={busy} onClick={send}>{t(busy ? 'rebuilding':'send')}</Button>}</footer>
   </Modal>;
-}
-
-type Evidence = { context: string; results: { source: string; title: string; text: string }[] };
-type IndexInfo = { version?: string; documents?: number; cards?: number; trusted?: boolean; candidate?: boolean; raw?: number; backups?: number; invalid?: boolean };
-export function KnowledgePanel({ act, add, disconnect }: { act: Action; disconnect: () => void; add: (text: string) => void }) {
-  const [info, setInfo] = React.useState<IndexInfo>();
-  const [result, setResult] = React.useState<Evidence>();
-  const [query, set] = React.useState('');
-  const [busy, working] = React.useState(false);
-  async function run(name: string) {
-    working(true);
-    try {
-      if (name === 'search') setResult(await act<Evidence>('search',query));
-      else {
-        setInfo(await act<IndexInfo>(name)); setResult(undefined);
-        if (name === 'disconnectRag') { set(''); disconnect(); }
-      }
-    } catch { setResult(undefined); } finally { working(false); }
-  }
-  return <div><h3>{t('knowledge')}</h3>
-    <p>{t('ragDesc')}</p>
-    <fieldset disabled={busy}>
-      <Button variant="outline" onClick={() => void run('detect')}>{t('connection')}</Button>
-      <div className="row wrap"><Button variant="ghost" size="sm" onClick={() => void run('folder')}>{t('folder')}</Button>
-        <Button variant="ghost" size="sm" onClick={() => void run('database')}>{t('databaseFile')}</Button></div>
-      {info?.candidate && <p>{t('indexPending')}</p>}
-      {info?.invalid && <p className="warning">{t('database')}</p>}
-      {info?.version && <p>{t('versionRag',{version:info.version,docs:info.documents ?? '—',cards:info.cards ?? '—'})}</p>}
-      {info?.raw !== undefined && <p>{t('raw',{backups:info.backups,raw:info.raw})}</p>}
-      {info?.trusted && <><p>{t('buildHint')}</p>
-        {info.candidate && <Button variant="outline" onClick={() => void run('restore')}>{t('restore')}</Button>}
-        <Button variant="ghost" size="sm" onClick={() => void run('build')}>{t('build')}</Button><Button variant="ghost" size="sm" onClick={() => void run('index')}>{t('index')}</Button></>}
-      <h3>{t('local')}</h3><div className="row"><input className="grow" disabled={info?.candidate} placeholder={t('search')} value={query}
-        onChange={e => set(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && query) void run('search'); }}/>
-        <Button variant="ghost" size="sm" disabled={!query || info?.candidate} aria-label={t('search')} onClick={() => void run('search')}><Icon name="search"/></Button></div>
-      <Button variant="ghost" size="sm" onClick={() => void run('disconnectRag')}>{t('disconnectRag')}</Button>
-      {busy && <p>{t('pending')}</p>}
-      {result && <><h4>{t('results')}</h4>{result.context && <><pre>{result.context}</pre>
-        <Button onClick={() => add(result.context)}>{t('reference')}</Button></>}
-        {result.results.length === 0 && <p>{t('nothing')}</p>}
-        {result.results.map((row,i) => <details key={i}><summary>{row.title}</summary><small>{row.source}</small><pre>{row.text}</pre>
-          <Button variant="ghost" size="sm" onClick={() => add([row.title,row.source,row.text].join('\n'))}>{t('reference')}</Button></details>)}</>}
-    </fieldset></div>;
 }
 
 const money = (rows: State['costs'], key: 'actual'|'estimate' = 'actual') => {
@@ -230,18 +188,5 @@ export function ContextEntries({ entries, selected, toggle }: {
         </label>)}
       </details>;
     })}
-  </>;
-}
-
-export function Timeline({ entries, selected, toggle, jump, explain }: {
-  entries: Entry[]; selected: string[]; toggle: (id: string) => void; jump: (id: string) => void; explain: () => void;
-}) {
-  return <><h3>{t('events')}</h3>{entries.length === 0 && <p>{t('nothing')}</p>}
-    {entries.filter(e => ['input','message','result'].includes(e.kind) || (e.kind === 'end' && e.status !== 'ok') || (e.mode === 'jev' && e.kind === 'step')).slice(-150).reverse().map(e =>
-      <div className="row log" key={e.id}>
-        {e.text && <input type="checkbox" aria-label={t('range')} checked={selected.includes(e.id)} onChange={() => toggle(e.id)}/> }
-        <Button variant="ghost" size="sm" onClick={() => jump(e.id)}><small>{when(e.time)} · {e.name ?? (e.kind === 'input' ? t('input') : e.model)}</small>
-          <span>{e.text || label(e.status)}</span></Button></div>)}
-    {selected.length > 0 && <><p>{t('explainHint')}</p><Button variant="outline" onClick={explain}>{t('manual')}</Button></>}
   </>;
 }

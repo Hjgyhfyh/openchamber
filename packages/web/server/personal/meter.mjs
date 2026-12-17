@@ -1,3 +1,4 @@
+import { isString } from '../lib/shared/object-guards.ts';
 import { z } from 'zod';
 import { createJevClient } from '../lib/routing/jev.ts';
 import { classifierEndpoint } from '../lib/routing/classifier.ts';
@@ -12,12 +13,20 @@ export function classification(text) {
     criteria: { project: 'Нужны сведения о проекте', other: 'Общий вопрос' } } } };
 }
 
-export async function classify(text, key, signal, event) {
+export async function classify(text,key,signal,event) {
+  return askJev(classification(text), key, signal, event, answers => {
+    const choice = answers.category?.choice;
+    if (!['project','other'].includes(choice)) fail('schema');
+    return choice;
+  });
+}
+
+export async function askJev(payload, key, signal, event, decode) {
   checkPolicy();
   const attempt = crypto.randomUUID();
   const endpoint = classifierEndpoint('typesafe', { typesafeKey: key });
   let actual, usage;
-  const client = createJevClient({ timeoutMs: 30000, lingerMs: 30000, fetchImpl: async (url, init) => {
+  const client = createJevClient({ timeoutMs: 12000, lingerMs: 30000, fetchImpl: async (url, init) => {
     event({ kind: 'request', attempt, status: 'pending', body: JSON.parse(init.body), model: JEV_MODEL });
     const res = await fetch(url, { ...init, signal: AbortSignal.any([signal, init.signal]), redirect: 'error' });
     event({ kind: 'receipt', attempt, status: res.ok ? 'sent' : 'failed', http: res.status });
@@ -36,12 +45,13 @@ export async function classify(text, key, signal, event) {
   const started = Date.now();
   let status = 'schema';
   try {
-    const { answers } = await client.ask(classification(text), endpoint);
-    const choice = answers.category?.choice;
-    if (!['project','other'].includes(choice)) fail('schema');
-    status = choice;
+    const { answers } = await client.ask(payload, endpoint);
+    const result = decode(answers);
+    status = isString(result) ? result : 'ok';
+    return result;
   } catch (error) {
-    status = signal.aborted ? 'cancel' : actual != null ? 'schema' : errorCode(error);
+    status = signal.aborted ? 'cancel' : /timeout|timed out/i.test(error.message) ? 'timeout'
+      : error.status ? errorCode(error) : actual != null || error instanceof SyntaxError || /no answers/.test(error.message) ? 'schema' : errorCode(error);
     fail(status);
   } finally {
     event({ kind:'step', status, ms:Date.now() - started, attempt, actual, usage, model:JEV_MODEL });

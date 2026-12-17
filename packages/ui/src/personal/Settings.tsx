@@ -17,8 +17,8 @@ export function Modal({ title, children, close }: React.PropsWithChildren<{ titl
 
 const descriptions = { go:'goDesc', jev:'jevDesc', openai:'openaiDesc', openrouter:'openrouterDesc', zen:'zenDesc' } satisfies Record<ProviderName,Label>;
 
-function Connections({ state, act, refresh, close, notify, initial, choose }: Controls & {
-  initial?: Profile; choose: (value: string) => void;
+function Connections({ openRag, state, act, refresh, close, notify, initial, choose }: Controls & {
+  openRag: () => void; initial?: Profile; choose: (value: string) => void;
 }) {
   const [candidates, offer] = React.useState<{ name: string; url: string }[]>([]);
   const [values, set] = React.useState<Record<string, string>>({});
@@ -125,6 +125,7 @@ function Connections({ state, act, refresh, close, notify, initial, choose }: Co
     <h3>{t('optional')}</h3>
     {state.providers.filter(p => p.name !== 'go').map(provider)}
     <p>{t('ragDesc')}</p>
+    <Button size="sm" variant="outline" onClick={() => {close(); openRag();}}>{t('ragSelect')}</Button>
     <section><Button variant="outline" disabled={busy} onClick={async () => {
       checking(true);
       try {
@@ -138,22 +139,33 @@ function Connections({ state, act, refresh, close, notify, initial, choose }: Co
 
 function Prompts({ state, act, refresh, close, notify }: Controls) {
   const [form,set] = React.useState(state.prompts);
+  const [queue,showQueue] = React.useState<{model:string;prompts:{stage:string;system:string;blocks:string}[]}>();
+  React.useEffect(() => {
+    let current=true;
+    void act<{queue?:typeof queue}>('ragPrompts').then(row => {if (current) showQueue(row.queue);}).catch(() => {});
+    return () => {current=false;};
+  },[act]);
   const field = (name: 'main'|'commentary'|'chat'|'tone'|'humor'|'explain', title: Label) =>
     <section><div className="row"><b>{t(title)}</b>
       <Button variant="ghost" size="sm" onClick={() => set({ ...form, [name]: '' })}>{t('reset')}</Button></div>
       <textarea aria-label={t(title)} rows={name === 'main' ? 8 : 3} value={form[name]}
         onChange={e => set({ ...form, [name]: e.target.value })}/></section>;
-  const toggle = (name: 'enabled'|'comment'|'review', title: Label) => <label><input type="checkbox" checked={form[name]}
+  const toggle = (name: 'enabled'|'comment'|'review'|'analysisEnabled'|'jevEnabled', title: Label) => <label><input type="checkbox" checked={form[name]}
     onChange={e => set({ ...form, [name]: e.target.checked })}/>{t(title)}</label>;
   return <><div className="scroll form"><p>{t('promptsHint')}</p>{toggle('review','review')}{field('main','primary')}
     {toggle('enabled','apply')}{field('commentary','comment')}{toggle('comment','apply')}{field('chat','chat')}
-    {field('tone','tone')}{field('humor','humor')}{field('explain','explain')}<h3>{t('classification')}</h3><p>{state.classifyText}</p>
+    {field('tone','tone')}{field('humor','humor')}<h3>{t('explain')} · DeepSeek Go</h3>{toggle('analysisEnabled','apply')}{field('explain','explain')}
+    <pre>{state.guide}{'\n'}{state.mergeGuide}</pre><p>{t('explainBlocks')}</p>
+    <h3>{t('memory')} · Executor RAG</h3><p>{t('noGeneration')}</p>
+    {queue && <details><summary>{t('ragEnrich')} · {queue.model}</summary><p>{t('enrichInfo')}</p>
+      {queue.prompts.map(row => <section key={row.stage}><b>{row.stage}</b><pre>{row.system}</pre><pre>{row.blocks}</pre></section>)}</details>}
+    <h3>{t('classification')} · TypeSafe JEV</h3>{toggle('jevEnabled','enableJev')}<p>{state.classifyText}</p><p>{t('sortHint')}</p><pre>{JSON.stringify(state.sorting,null,2)}</pre>
   </div><footer><Button variant="ghost" size="sm" onClick={close}>{t('cancelButton')}</Button><Button onClick={async () => {
     await act('prompts',form); await refresh(); notify(t('saved')); close();
   }}>{t('save')}</Button></footer></>;
 }
 
-export function Settings(props: Controls & { initial?: Profile; choose: (id: string) => void;
+export function Settings(props: Controls & { openRag: () => void; initial?: Profile; choose: (id: string) => void;
   notice: string; section: Section; wizard: boolean; changeSection: (tab: Section) => void; appearance: React.ReactNode }) {
   const { close, wizard, section, changeSection, state, act, notify } = props;
   const { update } = state;
